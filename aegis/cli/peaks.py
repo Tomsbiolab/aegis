@@ -5,7 +5,7 @@ from typing_extensions import Annotated
 
 from ..annotation import Annotation
 from ..peaks import assign_peaks_to_genes, summarise_target_genes, read_peaks, PEAK_FORMATS, ChromosomeMismatchError
-from .utils import FILTER_PANEL, IO_PANEL, EXEC_PANEL, PEAKS_PANEL, ANNOT_EXTENSIONS, resolve_bio_name
+from .utils import FILTER_PANEL, IO_PANEL, EXEC_PANEL, PEAKS_PANEL, ANNOT_EXTENSIONS, resolve_bio_name, aegis_command
 
 _ANNOTATION_EXTS = (".gff", ".gff3", ".gtf", ".gff.gz", ".gff3.gz", ".gtf.gz")
 
@@ -16,7 +16,7 @@ def _is_annotation_path(path:str) -> bool:
 app = typer.Typer(add_completion=False, no_args_is_help=True)
 
 
-@app.command()
+@aegis_command(app)
 def main(
     peaks_file: Annotated[Optional[str], typer.Argument(
         help="Path to the peak file: GEM events table (*.GEM_events.txt), narrowPeak (GEM/GPS/MACS2) or BED (or provide via -p/--peaks)."

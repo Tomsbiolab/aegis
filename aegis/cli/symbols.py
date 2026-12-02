@@ -5,7 +5,7 @@ from typing import List, Optional
 from typing_extensions import Annotated
 
 from ..annotation import Annotation
-from .utils import split_callback, resolve_bio_name, ANNOT_EXTENSIONS, IO_PANEL, EXEC_PANEL, SYMBOLS_PANEL
+from .utils import split_callback, resolve_bio_name, ANNOT_EXTENSIONS, IO_PANEL, EXEC_PANEL, SYMBOLS_PANEL, aegis_command
 
 VALID_TARGETS = ["Name", "Alias", "Symbol"]
 VALID_MATCH_ON = ["id", "name", "alias"]
@@ -13,7 +13,7 @@ VALID_OUTPUT_FORMATS = ["auto", "gff3", "gtf"]
 
 app = typer.Typer(add_completion=False, no_args_is_help=True)
 
-@app.command()
+@aegis_command(app)
 def main(
     annotation_file: Annotated[Optional[str], typer.Argument(
         help="Path to the input annotation GFF/GTF file (or provide via -a/--annotation)."

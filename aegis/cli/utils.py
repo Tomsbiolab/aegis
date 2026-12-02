@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, List, Sequence, Union, Optional
 
 import typer
+import typer.core
 from typing_extensions import Annotated
 
 from ..utils.genefunctions import NCBI_GENETIC_CODES, TAXONOMY_ORGANELLE_CODES
@@ -70,6 +71,165 @@ ORGANELLE_PANEL = "Organelle Detection"
 IO_PANEL = "Input / Output Options"
 COLUMNS_PANEL = "Output Columns"
 EXEC_PANEL = "Execution & Debugging"
+
+
+def _show_full_help(ctx, param, value: bool) -> None:
+    if value and not ctx.resilient_parsing:
+        ctx.meta["aegis_full_help"] = True
+        typer.echo(ctx.get_help(), color=ctx.color)
+        ctx.exit()
+
+
+class AegisGroup(typer.core.TyperGroup):
+    """
+    TyperGroup subclass that accepts ``--full-help`` as a hidden alias for ``--help``
+    so that ``--full-help`` works consistently across top-level and sub-group commands.
+    """
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._full_help_option = None
+
+    def get_params(self, ctx):
+        params = super().get_params(ctx)
+        if self.add_help_option:
+            if self._full_help_option is None:
+                self._full_help_option = typer.core.TyperOption(
+                    param_decls=["--full-help"],
+                    is_flag=True,
+                    expose_value=False,
+                    is_eager=True,
+                    hidden=True,
+                    help="Show the full help message and exit.",
+                    callback=_show_full_help,
+                )
+            params = [*params, self._full_help_option]
+        return params
+
+
+class AegisCommand(typer.core.TyperCommand):
+    """
+    TyperCommand subclass supporting two-tier progressive help:
+    - Running a command with no arguments displays basic help automatically.
+    - ``--help`` shows core panels and an epilog summarising any hidden panels.
+    - ``--full-help`` shows all panels; it is visible in Options when panels are
+      hidden and accepted as a hidden alias on commands with no hidden panels.
+    """
+
+    advanced_panels: tuple[str, ...] = ()
+
+    def __init__(self, *args, **kwargs):
+        kwargs.setdefault("no_args_is_help", True)
+        super().__init__(*args, **kwargs)
+        self._full_help_option = None
+
+    def _hidden_panel_counts(self) -> list[tuple[str, int]]:
+        """Return ``(panel_name, option_count)`` for panels hidden in basic help, in declaration order."""
+        if not self.advanced_panels:
+            return []
+        adv_set = set(self.advanced_panels)
+        counts: dict[str, int] = {}
+        order: list[str] = []
+        for param in self.params:
+            if getattr(param, "hidden", False):
+                continue
+            if getattr(param, "param_type_name", None) == "argument":
+                continue
+            panel = getattr(param, "rich_help_panel", None)
+            if panel in adv_set:
+                if panel not in counts:
+                    counts[panel] = 0
+                    order.append(panel)
+                counts[panel] += 1
+        return [(p, counts[p]) for p in order]
+
+    def _get_full_help_option(self) -> typer.core.TyperOption:
+        if self._full_help_option is None:
+            has_hidden = bool(self._hidden_panel_counts())
+            self._full_help_option = typer.core.TyperOption(
+                param_decls=["--full-help"],
+                is_flag=True,
+                expose_value=False,
+                is_eager=True,
+                hidden=not has_hidden,
+                help="Show all option panels, including advanced options, and exit.",
+                callback=_show_full_help,
+            )
+        return self._full_help_option
+
+    def get_params(self, ctx):
+        params = super().get_params(ctx)
+        if self.add_help_option:
+            params = [*params, self._get_full_help_option()]
+        return params
+
+    def format_help(self, ctx, formatter) -> None:
+        show_full = bool(ctx.meta.get("aegis_full_help"))
+        hidden_counts = [] if show_full else self._hidden_panel_counts()
+        if not hidden_counts:
+            super().format_help(ctx, formatter)
+            return
+
+        # Ensure --full-help option is initialised before temporarily hiding advanced params
+        # (needed when no_args_is_help triggers format_help before get_params is called).
+        if self.add_help_option:
+            self._get_full_help_option()
+
+        adv_set = set(self.advanced_panels)
+        saved_hidden: list[tuple[object, bool]] = []
+        saved_epilog = self.epilog
+        try:
+            for param in self.params:
+                if getattr(param, "param_type_name", None) == "argument":
+                    continue
+                if getattr(param, "rich_help_panel", None) in adv_set:
+                    saved_hidden.append((param, getattr(param, "hidden", False)))
+                    param.hidden = True
+
+            panel_summary = ", ".join(
+                f"{name} ({count})" for name, count in hidden_counts
+            )
+            hint = (
+                f"Additional option panels hidden for brevity: {panel_summary}.\n\n"
+                f"Run '{ctx.command_path} --full-help' to see all options."
+            )
+            self.epilog = f"{saved_epilog}\n\n{hint}" if saved_epilog else hint
+            super().format_help(ctx, formatter)
+        finally:
+            for param, orig_hidden in saved_hidden:
+                param.hidden = orig_hidden
+            self.epilog = saved_epilog
+
+
+def make_aegis_command(advanced_panels: Sequence[str] = ()) -> type[AegisCommand]:
+    """Return an ``AegisCommand`` subclass configured with ``advanced_panels``."""
+    panels = tuple(advanced_panels)
+    if not panels:
+        return AegisCommand
+    return type("AegisCommand", (AegisCommand,), {"advanced_panels": panels})
+
+
+def aegis_command(
+    typer_app: typer.Typer,
+    *,
+    advanced_panels: Sequence[str] = (),
+    **kwargs,
+):
+    """
+    Decorator registering a command on ``typer_app`` using ``AegisCommand``
+    (``no_args_is_help=True`` and progressive ``--help`` / ``--full-help``).
+    Also stores ``_aegis_advanced_panels`` on the function so ``aegis.cli``
+    stays automatically in sync with each module's standalone app.
+    """
+    panels = tuple(advanced_panels)
+    kwargs.setdefault("no_args_is_help", True)
+    kwargs.setdefault("cls", make_aegis_command(panels))
+
+    def decorator(func):
+        func._aegis_advanced_panels = panels
+        return typer_app.command(**kwargs)(func)
+
+    return decorator
 
 
 ANNOT_EXTENSIONS = (".gff3.gz", ".gff.gz", ".gtf.gz", ".gff3", ".gff", ".gtf")

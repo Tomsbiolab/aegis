@@ -12,11 +12,12 @@ from .utils import (
     ANNOT_EXTENSIONS,
     split_callback,
     resolve_unique_names,
+    aegis_command,
 )
 
 app = typer.Typer(add_completion=False, no_args_is_help=True)
 
-@app.command()
+@aegis_command(app)
 def main(
     annotation_files: Annotated[List[str], typer.Argument(
         help="Path to the input annotation GFF/GTF file(s) associated to the same genome assembly. If overlaps are restricted, priority is given in the order files are passed."

@@ -25,8 +25,11 @@ from .utils import (
     EXEC_PANEL,
     FASTA_HEADER_PANEL,
     CDS_PANEL,
+    GENETIC_CODES_PANEL,
+    ORGANELLE_PANEL,
     OUTPUT_HEADER_PANEL,
     EXTRACTION_PANEL,
+    aegis_command,
 )
 
 FEATURES = ["gene", "transcript", "CDS", "protein", "promoter"]
@@ -38,9 +41,17 @@ EXTRACTION_MODES = ["all", "main", "unique", "unique_per_gene"]
 PROMOTER_TYPES = ["standard", "upstream_ATG", "standard_plus_up_to_ATG"]
 from ..conf import RNA_CLASSES
 
+ADVANCED_PANELS = (
+    CDS_PANEL,
+    GENETIC_CODES_PANEL,
+    ORGANELLE_PANEL,
+    OUTPUT_HEADER_PANEL,
+    FASTA_HEADER_PANEL,
+)
+
 app = typer.Typer(add_completion=False, no_args_is_help=True)
 
-@app.command()
+@aegis_command(app, advanced_panels=ADVANCED_PANELS)
 def main(
     annotation_file: Annotated[str, typer.Argument(
         help="Path to the input annotation GFF/GTF file (or provide via -a/--annotation)."

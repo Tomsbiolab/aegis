@@ -679,6 +679,19 @@
         - `def main(`
       - utils.py
         - `def split_callback(value: Union[str, Sequence[str], None]) -> List[str]:`
+        - `def _show_full_help(ctx, param, value: bool) -> None:`
+        - `class AegisGroup(typer.core.TyperGroup):`
+        - `def __init__(self, *args, **kwargs):`
+        - `def get_params(self, ctx):`
+        - `class AegisCommand(typer.core.TyperCommand):`
+        - `def __init__(self, *args, **kwargs):`
+        - `def _hidden_panel_counts(self) -> list[tuple[str, int]]:`
+        - `def _get_full_help_option(self) -> typer.core.TyperOption:`
+        - `def get_params(self, ctx):`
+        - `def format_help(self, ctx, formatter) -> None:`
+        - `def make_aegis_command(advanced_panels: Sequence[str] = ()) -> type[AegisCommand]:`
+        - `def aegis_command(`
+        - `def decorator(func):`
         - `def strip_bio_extension(name: str, extensions: tuple[str, ...] = BIO_EXTENSIONS) -> tuple[str, str]:`
         - `def derive_bio_name(filepath: str, extensions: tuple[str, ...] = BIO_EXTENSIONS) -> str:`
         - `def resolve_bio_name(`
@@ -690,6 +703,7 @@
         - `def taxonomy_callback(value: str) -> str:`
         - `def genetic_code_callback(value: Optional[int]) -> Optional[int]:`
       - __init__.py
+        - `def _register_command(func, **kwargs):`
         - `def _version_callback(value: bool):`
         - `def _main(`
       - __main__.py
@@ -1405,6 +1419,11 @@
       - `def test_extract_panel_order():`
       - `def test_summary_reference_aliases():`
       - `def test_tidy_coords_panel():`
+      - `def test_no_args_displays_basic_help_for_all_commands():`
+      - `def test_progressive_help_hides_advanced_panels_and_expands_on_full_help():`
+      - `def test_tidy_full_help_preserves_permanently_hidden_flags():`
+      - `def test_concise_commands_accept_full_help_as_hidden_alias():`
+      - `def test_standalone_module_app_matches_progressive_help():`
       - `def test_cli_subcommands_preserve_utrs_on_export(tmp_path):`
     - test_cli_summary.py
       - `def test_cli_summary_single_annot_smoke(test_data_dir, tmp_path):`

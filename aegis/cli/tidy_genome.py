@@ -16,10 +16,16 @@ from .utils import (
     detect_file_type,
     strip_bio_extension,
     resolve_bio_name,
+    aegis_command,
+)
+
+ADVANCED_PANELS = (
+    COORDS_PANEL,
+    FASTA_HEADER_PANEL,
 )
 
 app = typer.Typer(add_completion=False, no_args_is_help=True)
-@app.command()
+@aegis_command(app, advanced_panels=ADVANCED_PANELS)
 def main(
     genome_file: Annotated[str, typer.Argument(
         help="Path to the input genome FASTA file (or provide via -g/--genome)."

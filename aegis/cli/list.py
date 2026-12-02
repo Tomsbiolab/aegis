@@ -5,11 +5,11 @@ from typing_extensions import Annotated
 
 from ..annotation import Annotation
 from ..conf import RNA_CLASSES
-from .utils import COLUMNS_PANEL, FILTER_PANEL, IO_PANEL, EXEC_PANEL, ANNOT_EXTENSIONS, split_callback, resolve_bio_name
+from .utils import COLUMNS_PANEL, FILTER_PANEL, IO_PANEL, EXEC_PANEL, ANNOT_EXTENSIONS, split_callback, resolve_bio_name, AegisGroup, aegis_command
 
-app = typer.Typer(add_completion=False, no_args_is_help=True)
+app = typer.Typer(add_completion=False, no_args_is_help=True, cls=AegisGroup)
 
-@app.command()
+@aegis_command(app)
 def genes(
     annotation_file: Annotated[Optional[str], typer.Argument(
         help="Path to the input annotation GFF/GTF file (or provide via -a/--annotation)."
@@ -155,7 +155,7 @@ def genes(
         quiet=quiet,
     )
 
-@app.command()
+@aegis_command(app)
 def transcripts(
     annotation_file: Annotated[Optional[str], typer.Argument(
         help="Path to the input annotation GFF/GTF file (or provide via -a/--annotation)."

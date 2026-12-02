@@ -21,7 +21,14 @@ from .utils import (
     IO_PANEL,
     EXEC_PANEL,
     FASTA_HEADER_PANEL,
+    ORGANELLE_PANEL,
     SPLIT_PANEL,
+    aegis_command,
+)
+
+ADVANCED_PANELS = (
+    ORGANELLE_PANEL,
+    FASTA_HEADER_PANEL,
 )
 
 app = typer.Typer(add_completion=False, no_args_is_help=True)
@@ -288,7 +295,7 @@ def resolve_split_filename(template: str, name: str, tag: str, default_ext: str)
     return filename
 
 
-@app.command()
+@aegis_command(app, advanced_panels=ADVANCED_PANELS)
 def main(
     file1: Annotated[str, typer.Argument(
         help="Input annotation (GFF/GTF) or genome (FASTA) file."

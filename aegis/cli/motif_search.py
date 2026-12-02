@@ -17,6 +17,7 @@ from .utils import (
     FASTA_EXTENSIONS,
     detect_file_type,
     resolve_bio_name,
+    aegis_command,
 )
 
 app = typer.Typer(add_completion=False, no_args_is_help=True)
@@ -59,7 +60,7 @@ def _read_gene_list(path: str, header: bool = False) -> list[str]:
                 genes.append(token)
     return genes
 
-@app.command()
+@aegis_command(app)
 def main(
     annotation_file: Annotated[Optional[str], typer.Argument(
         help="Path to the input annotation GFF/GTF file (or provide via -a/--annotation)."

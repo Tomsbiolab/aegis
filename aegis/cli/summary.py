@@ -28,9 +28,17 @@ from .utils import (
     IO_PANEL,
     EXEC_PANEL,
     FASTA_HEADER_PANEL,
+    GENETIC_CODES_PANEL,
+    ORGANELLE_PANEL,
     SUMMARY_PANEL,
+    aegis_command,
 )
 
+ADVANCED_PANELS = (
+    GENETIC_CODES_PANEL,
+    ORGANELLE_PANEL,
+    FASTA_HEADER_PANEL,
+)
 
 app = typer.Typer(add_completion=False, no_args_is_help=True)
 
@@ -165,7 +173,7 @@ def render_terminal_table(headers: list[str], rows: list[list[str]], section_tit
     return "\n".join(lines)
 
 
-@app.command()
+@aegis_command(app, advanced_panels=ADVANCED_PANELS)
 def main(
     files: Annotated[List[str], typer.Argument(
         help="Path to one or more annotation GFF/GTF file(s). (Optional: a single genome FASTA can be provided as the last argument, or explicitly via -g/--genome)."

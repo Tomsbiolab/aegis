@@ -36,12 +36,22 @@ from .utils import (
     IO_PANEL,
     EXEC_PANEL,
     GENETIC_CODES_PANEL,
+    ORGANELLE_PANEL,
     ORTHOLOGY_PANEL,
     BLAST_PANEL,
     FASTA_HEADER_PANEL,
     OUTPUT_FILTER_PANEL,
+    aegis_command,
 )
 from time import time
+
+ADVANCED_PANELS = (
+    BLAST_PANEL,
+    OUTPUT_FILTER_PANEL,
+    GENETIC_CODES_PANEL,
+    ORGANELLE_PANEL,
+    FASTA_HEADER_PANEL,
+)
 
 app = typer.Typer(add_completion=False, no_args_is_help=True)
 
@@ -287,7 +297,7 @@ def best_summary_score(series):
     if "lower_confidence" in vals: return "lower_confidence"
     return "NA"
 
-@app.command()
+@aegis_command(app, advanced_panels=ADVANCED_PANELS)
 def main(
     files: Annotated[list[str], typer.Argument(
         help="Path to input annotation GFF/GTF file(s) and corresponding genome FASTA file(s). Both can be provided directly as positional arguments (e.g. 'a1.gff a2.gff g1.fa g2.fa') or via options."

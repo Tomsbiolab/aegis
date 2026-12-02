@@ -4,13 +4,31 @@ from typing import Optional
 from typing_extensions import Annotated
 
 from ..annotation import Annotation
-from .utils import split_callback, resolve_bio_name, ANNOT_EXTENSIONS, AutoOrganelleDetectionOption, MitochondriaChromsOption, ChloroplastChromsOption, RENAME_PANEL, SUBFEATURE_PANEL, IO_PANEL, EXEC_PANEL
+from .utils import (
+    split_callback,
+    resolve_bio_name,
+    ANNOT_EXTENSIONS,
+    AutoOrganelleDetectionOption,
+    MitochondriaChromsOption,
+    ChloroplastChromsOption,
+    RENAME_PANEL,
+    SUBFEATURE_PANEL,
+    ORGANELLE_PANEL,
+    IO_PANEL,
+    EXEC_PANEL,
+    aegis_command,
+)
+
+ADVANCED_PANELS = (
+    SUBFEATURE_PANEL,
+    ORGANELLE_PANEL,
+)
 
 app = typer.Typer(add_completion=False, no_args_is_help=True)
 
 VALID_FEATURES: list[str] = ["gene", "transcript", "CDS", "exon", "UTR"]
 
-@app.command()
+@aegis_command(app, advanced_panels=ADVANCED_PANELS)
 def main(
     ctx: typer.Context,
     annotation_file: Annotated[Optional[str], typer.Argument(

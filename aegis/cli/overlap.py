@@ -15,11 +15,12 @@ from .utils import (
     IO_PANEL,
     EXEC_PANEL,
     OVERLAP_PANEL,
+    aegis_command,
 )
 
 app = typer.Typer(add_completion=False, no_args_is_help=True)
 
-@app.command()
+@aegis_command(app)
 def main(
     annotation_files: Annotated[List[str], typer.Argument(
         help="Path to the input annotation GFF/GTF file(s) associated to the same genome assembly. Input only one to measure gene overlaps within a single annotation, input several to compare between annotation files."
