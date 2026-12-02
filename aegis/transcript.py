@@ -794,7 +794,12 @@ class Transcript(Feature):
                             u.prime = "3'"
                             u.feature = "three_prime_UTR"
 
-                c.full_UTR_exons = len(self.exons) - len(c.CDS_segments)
+                c.full_UTR_exons = sum(
+                    1 for e in self.exons
+                    if not any(e.start <= cs.end and cs.start <= e.end for cs in c.CDS_segments)
+                )
+            else:
+                c.full_UTR_exons = 0
 
     def generate_exons(self):
         """
@@ -952,11 +957,9 @@ class Transcript(Feature):
                     stacklevel=2,
                 )
                 return ["", ""]
-            scf_seq = genome.scaffolds[self.ch].seq
-            scf_len = len(scf_seq)
             if len(self.exons) > 1:
                 self.exons.sort()
-            fw_seq = "".join(scf_seq[max(0, exon.start - 1):min(scf_len, exon.end)] for exon in self.exons)
+            fw_seq = "".join(exon._genome_slice(genome) or "" for exon in self.exons)
             return [fw_seq, reverse_complement(fw_seq)]
 
     @property
@@ -974,11 +977,9 @@ class Transcript(Feature):
                     stacklevel=2,
                 )
                 return ["", ""]
-            scf_seq = hard_genome.scaffolds[self.ch].seq
-            scf_len = len(scf_seq)
             if len(self.exons) > 1:
                 self.exons.sort()
-            fw_seq = "".join(scf_seq[max(0, exon.start - 1):min(scf_len, exon.end)] for exon in self.exons)
+            fw_seq = "".join(exon._genome_slice(hard_genome, "hard-masked genome") or "" for exon in self.exons)
             return [fw_seq, reverse_complement(fw_seq)]
     
     @property

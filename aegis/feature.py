@@ -13,8 +13,6 @@ from .utils.gtf_gff import format_gff3_values, DEFAULT_WRITE_KEYS, SOURCE_KEYS, 
 from .other_components import FeatureQuality, FeatureAttributes
 from .conf import default_features
 
-from functools import total_ordering
-
 # Name, Alias and symbol, in the order they are written unless the input had them elsewhere
 IDENTITY_ATTRIBUTES = (INT_NAME, INT_ALIAS, INT_SYMBOL)
 _IDENTITY_RANK = {a: r for r, a in enumerate(IDENTITY_ATTRIBUTES)}
@@ -73,7 +71,47 @@ class _GenomeContext:
         self.hard_genome = None
 
 
-@total_ordering
+def _iter_slots(cls: type):
+    """Yields unique __slots__ attribute names across the MRO of cls."""
+    seen = set()
+    for base in cls.__mro__:
+        slots = base.__dict__.get("__slots__", ())
+        if isinstance(slots, str):
+            slots = (slots,)
+        for attr in slots:
+            if attr not in seen:
+                seen.add(attr)
+                yield attr
+
+
+def _values_identical(a, b) -> bool:
+    """Recursively compares values for Feature.identical(), handling containers and slotted helper objects."""
+    if a is b:
+        return True
+    if isinstance(a, Feature) or isinstance(b, Feature):
+        return isinstance(a, Feature) and isinstance(b, Feature) and a.identical(b)
+    if type(a) is not type(b):
+        if isinstance(a, (int, float)) and isinstance(b, (int, float)) and not isinstance(a, bool) and not isinstance(b, bool):
+            return a == b
+        return False
+    if isinstance(a, (list, tuple)):
+        return len(a) == len(b) and all(_values_identical(x, y) for x, y in zip(a, b))
+    if isinstance(a, dict):
+        return a.keys() == b.keys() and all(_values_identical(a[k], b[k]) for k in a)
+    if type(a).__eq__ is object.__eq__ and any("__slots__" in base.__dict__ for base in type(a).__mro__):
+        for attr in _iter_slots(type(a)):
+            if attr == "_feature":
+                continue
+            a_has = hasattr(a, attr)
+            b_has = hasattr(b, attr)
+            if a_has != b_has:
+                return False
+            if a_has and not _values_identical(getattr(a, attr), getattr(b, attr)):
+                return False
+        return True
+    return a == b
+
+
 class Feature():
     """
     Parent class including basic gff feature properties, that can then be
@@ -423,6 +461,12 @@ class Feature():
     def __le__(self, other):
         return (self.start < other.start) or (self.start == other.start and self.end <= other.end)
 
+    def __gt__(self, other):
+        return (self.start > other.start) or (self.start == other.start and self.end > other.end)
+
+    def __ge__(self, other):
+        return (self.start > other.start) or (self.start == other.start and self.end >= other.end)
+
     def longer(self, other:Feature):
 
         if self.size > other.size:
@@ -432,15 +476,16 @@ class Feature():
 
     def identical(self, other:Feature) -> bool:
         """
-        Checks if all attributes in __slots__ are identical.
+        Checks if all attributes across the class MRO's __slots__ are identical
+        (recursively for nested features, containers, and slotted helper objects).
         Two attributes are identical if:
         1. Both are uninitialized.
-        2. Both are initialized and have the same value.
+        2. Both are initialized and have identical values.
         """
-        if not isinstance(other, type(self)):
+        if type(self) is not type(other):
             return False
 
-        for attr in self.__slots__:
+        for attr in _iter_slots(type(self)):
             if attr == "_genome_context":
                 continue
             self_has = hasattr(self, attr)
@@ -449,9 +494,8 @@ class Feature():
             if self_has != other_has:
                 return False
 
-            if self_has:
-                if getattr(self, attr) != getattr(other, attr):
-                    return False
+            if self_has and not _values_identical(getattr(self, attr), getattr(other, attr)):
+                return False
         return True
 
     def overlap(self, other:Feature) -> tuple[bool, int]:

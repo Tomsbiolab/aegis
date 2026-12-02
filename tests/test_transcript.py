@@ -1261,3 +1261,52 @@ class TestReadUTRs:
         assert self._utrs(t) == [("u1", "five_prime_UTR", 50, 100), ("u2", "three_prime_UTR", 167, 300)]
         t.update()
         assert self._utrs(t) == [("u1", "five_prime_UTR", 50, 100), ("u2", "three_prime_UTR", 167, 300)]
+
+
+class TestTranscriptCircularAndFullUtrExons:
+    def test_circular_origin_spanning_seqs(self, make_transcript, make_exon, monkeypatch):
+        # BUG-29: Transcript.seqs / hard_seqs must wrap across the origin on circular contigs
+        from aegis.feature import Feature
+
+        class CircularScaffold:
+            seq = "TTTCAT" + "A" * 11 + "TTA"
+            circular = True
+            organelle = False
+
+        class DummyGenome:
+            name = "circ"
+            scaffolds = {"chrC": CircularScaffold()}
+
+        monkeypatch.setattr(Feature, "_ACTIVE_GENOME", DummyGenome())
+        monkeypatch.setattr(Feature, "_ACTIVE_HARD_GENOME", DummyGenome())
+
+        t = make_transcript(feature_id="t1", ch="chrC", strand=".", start=18, end=26)
+        t.exons = [make_exon("e1", ch="chrC", strand=".", start=18, end=26)]
+        assert t.seqs == ["TTATTTCAT", "ATGAAATAA"]
+        assert t.hard_seqs == ["TTATTTCAT", "ATGAAATAA"]
+
+    def test_full_utr_exons_with_intra_exon_frameshift(self, make_transcript, make_exon, make_CDS_segment):
+        # BUG-35: multiple CDS_segments inside one exon must not undercount or produce negative full_UTR_exons
+        t1 = make_transcript(feature_id="t1", strand="+", start=1, end=300)
+        t1.exons = [make_exon("e1", strand="+", start=1, end=50), make_exon("e2", strand="+", start=101, end=300)]
+        t1.temp_CDSs = [
+            make_CDS_segment("c1", strand="+", start=120, end=200, phase=0),
+            make_CDS_segment("c1", strand="+", start=200, end=280, phase=2),
+        ]
+        t1.update()
+        assert t1.CDSs["c1"].full_UTR_exons == 1
+
+        t2 = make_transcript(feature_id="t2", strand="+", start=401, end=600)
+        t2.exons = [make_exon("e3", strand="+", start=401, end=600)]
+        t2.temp_CDSs = [
+            make_CDS_segment("c2", strand="+", start=450, end=500, phase=0),
+            make_CDS_segment("c2", strand="+", start=500, end=550, phase=2),
+        ]
+        t2.update()
+        assert t2.CDSs["c2"].full_UTR_exons == 0
+
+        # Clearing UTRs resets full_UTR_exons back to 0 when no UTRs remain
+        t1.exons = [make_exon("e2", strand="+", start=120, end=280)]
+        t1.update()
+        assert t1.CDSs["c1"].UTRs == []
+        assert t1.CDSs["c1"].full_UTR_exons == 0
