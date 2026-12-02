@@ -540,7 +540,7 @@
         - `def add_qualitative_info(self, quiet:bool=True):`
         - `def clear_with_selected_CDSs(self):`
         - `def clear_with_selected_exons(self):`
-        - `def export(self, filepath: str | None = None, output_dir: str | None = None, filename: str | None = None, subfolder_name: str = "overlaps", subfolder: bool = False, save_csv: bool = False, use_annot_dir: bool = False, overlap_threshold: int = 6, verbose: bool = True, synteny: bool = False, NAs: bool = True, export_self: bool = False, quiet: bool = False, copies_info: bool = False, sep: str = "\t", extension: str = "", use_name_not_id: bool = False,`
+        - `def export(self, filepath: str | None = None, output_dir: str | None = None, filename: str | None = None, subfolder_name: str = "overlaps", subfolder: bool = False, save_csv: bool = False, use_annot_dir: bool = False, overlap_threshold: int = 6, verbose: bool = True, synteny: bool = False, NAs: bool = True, export_self: bool = False, quiet: bool = False, copies_info: bool = False, include_duplicates: bool = False, sep: str = "\t", extension: str = "", use_name_not_id: bool = False,`
       - redundancy.py
         - `class AnnotationRedundancy(AnnotationComponent):`
         - `def __init__(self, annotation: Annotation):`
@@ -728,7 +728,8 @@
         - `def choose_orf(orfs: list[tuple[str, int, int]], mode: Literal["longest", "earliest"]="longest") -> tuple[str, int, int]:`
         - `def trim_surplus(`
         - `def sort_and_update_genes(chrom:str, genes_dict:dict[str, Gene]) -> tuple[str, dict[str, Gene]]:`
-        - `def export_group_equivalences(annotations:list[Annotation], output_folder:str|Path, group_tag:str="", synteny:bool=False, overlap_threshold:int=6, verbose:bool=True, clear_overlaps:bool=False, include_NAs:bool=False, output_also_single_files:bool=False, quiet:bool=False):`
+        - `def _duplicate_overlap_rows(df: pd.DataFrame) -> pd.DataFrame:`
+        - `def export_group_equivalences(annotations:list[Annotation], output_folder:str|Path, group_tag:str="", synteny:bool=False, overlap_threshold:int=6, verbose:bool=True, clear_overlaps:bool=False, include_NAs:bool=False, output_also_single_files:bool=False, include_duplicates:bool=False, quiet:bool=False):`
       - gtf_gff.py
         - `def extra_attributes(parsed: dict) -> list[str]:`
         - `def gff3_escape(value: str) -> str:`
@@ -1380,12 +1381,17 @@
       - `class TestExportGroupEquivalences:`
       - `def test_three_annotations_with_non_first_reference(self, tmp_path):`
       - `def test_genome_name_used_in_filename_and_equality(self, tmp_path):`
+      - `def test_three_annotations_no_reference_deduplicates_pairs(self, tmp_path):`
+      - `def test_three_annotations_no_reference_include_duplicates(self, tmp_path):`
+      - `def test_two_annotations_and_reference_include_duplicates(self, tmp_path):`
       - `class TestOverlapCLI:`
       - `def test_original_annotation_files_reports_synteny_conserved(self, tmp_path):`
       - `def test_reference_annotation_accepts_basename(self, tmp_path):`
       - `def test_reference_annotation_rejects_ambiguous_basename(self, tmp_path):`
       - `def test_duplicate_annotation_basenames_disambiguated(self, tmp_path):`
       - `def test_duplicate_explicit_annotation_names_disambiguated(self, tmp_path):`
+      - `def test_cli_three_annotations_default_vs_include_duplicates(self, tmp_path):`
+      - `def test_cli_self_overlap_default_vs_include_duplicates(self, tmp_path):`
     - test_cli_prune.py
       - `def test_prune_keep_gene_and_transcript(tmp_path):`
     - test_cli_rename.py
@@ -2135,6 +2141,7 @@
       - `def test_overlaps_clear_respects_keep_self_and_keep_other(test_data_dir):`
       - `def test_overlaps_and_redundancy_guard_none_percents_on_exonless_and_noncoding(tmp_path):`
       - `def test_overlaps_export_self_with_synteny_and_na_columns(test_data_dir):`
+      - `def test_overlaps_export_include_duplicates_self_and_other(tmp_path):`
     - test_parent_linking.py
       - `def write(tmp_path, name, rows, header=HEADER):`
       - `def models(annot):`

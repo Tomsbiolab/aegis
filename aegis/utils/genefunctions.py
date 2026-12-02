@@ -638,7 +638,23 @@ def sort_and_update_genes(chrom:str, genes_dict:dict[str, Gene]) -> tuple[str, d
     sorted_genes = {g.id: g for g in genes} 
     return chrom, sorted_genes
 
-def export_group_equivalences(annotations:list[Annotation], output_folder:str|Path, group_tag:str="", synteny:bool=False, overlap_threshold:int=6, verbose:bool=True, clear_overlaps:bool=False, include_NAs:bool=False, output_also_single_files:bool=False, quiet:bool=False):
+def _duplicate_overlap_rows(df: pd.DataFrame) -> pd.DataFrame:
+    if df.empty:
+        return df
+    flipped = df.copy()
+    for col_a, col_b in (
+        ("gene_id_A", "gene_id_B"),
+        ("gene_id_A_origin", "gene_id_B_origin"),
+        ("gene_id_A_synteny_conserved", "gene_id_B_synteny_conserved"),
+        ("gene_id_A_copy", "gene_id_B_copy"),
+    ):
+        if col_a in flipped.columns and col_b in flipped.columns:
+            flipped[col_a] = df[col_b]
+            flipped[col_b] = df[col_a]
+    return pd.concat([df, flipped], ignore_index=True)
+
+
+def export_group_equivalences(annotations:list[Annotation], output_folder:str|Path, group_tag:str="", synteny:bool=False, overlap_threshold:int=6, verbose:bool=True, clear_overlaps:bool=False, include_NAs:bool=False, output_also_single_files:bool=False, include_duplicates:bool=False, quiet:bool=False):
     """
     This generates equivalences between a set of annotation objects, whether only reporting equivalences to a particular target or between all annotations.
     """
@@ -715,6 +731,7 @@ def export_group_equivalences(annotations:list[Annotation], output_folder:str|Pa
             unmapped_genes[a.name] = set(a.unmapped)
 
     eq_df = None
+    seen_annotations = set()
     for x, a in enumerate(annotations):
 
         if group_tag and (reference or len(annotations) == 2):
@@ -749,13 +766,18 @@ def export_group_equivalences(annotations:list[Annotation], output_folder:str|Pa
         single_df = a.overlaps.export(overlap_threshold=overlap_threshold, synteny=synteny, verbose=verbose, NAs=False, save_csv=False)
 
         if len(annotations) > 2:
+            group_part = single_df[~single_df["gene_id_B_origin"].isin(seen_annotations)]
+            seen_annotations.add(a.name)
 
             if eq_df is None:
-                eq_df = single_df.copy()
+                eq_df = group_part.copy()
             else:
-                eq_df = pd.concat([eq_df, single_df], ignore_index=True)
+                eq_df = pd.concat([eq_df, group_part], ignore_index=True)
 
         if len(annotations) == 2 or output_also_single_files:
+
+            if len(annotations) == 2 and include_duplicates:
+                single_df = _duplicate_overlap_rows(single_df)
 
             if include_NAs:
                 na_rows = []
@@ -819,6 +841,9 @@ def export_group_equivalences(annotations:list[Annotation], output_folder:str|Pa
             tag = f"{prefix}_on_{genome_name}_overlaps_t{overlap_threshold}.csv"
         else:
             tag = f"{prefix}_overlaps_t{overlap_threshold}.csv"
+
+        if include_duplicates:
+            eq_df = _duplicate_overlap_rows(eq_df)
 
         if include_NAs:
 

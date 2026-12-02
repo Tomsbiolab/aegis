@@ -87,3 +87,51 @@ def test_overlaps_export_self_with_synteny_and_na_columns(test_data_dir):
     assert "gene_id_A_synteny_conserved" not in df_other_no_syn.columns
 
 
+def test_overlaps_export_include_duplicates_self_and_other(tmp_path):
+    gff1 = tmp_path / "a1.gff3"
+    gff1.write_text(
+        "##gff-version 3\n"
+        "chr1\taegis\tgene\t100\t500\t.\t+\t.\tID=g1\n"
+        "chr1\taegis\tmRNA\t100\t500\t.\t+\t.\tID=g1.1;Parent=g1\n"
+        "chr1\taegis\texon\t100\t500\t.\t+\t.\tID=g1.1.e1;Parent=g1.1\n"
+        "chr1\taegis\tgene\t100\t500\t.\t+\t.\tID=g2\n"
+        "chr1\taegis\tmRNA\t100\t500\t.\t+\t.\tID=g2.1;Parent=g2\n"
+        "chr1\taegis\texon\t100\t500\t.\t+\t.\tID=g2.1.e1;Parent=g2.1\n"
+        "chr1\taegis\tgene\t2000\t2500\t.\t+\t.\tID=shared_id\n"
+        "chr1\taegis\tmRNA\t2000\t2500\t.\t+\t.\tID=shared_id.1;Parent=shared_id\n"
+        "chr1\taegis\texon\t2000\t2500\t.\t+\t.\tID=shared_id.1.e1;Parent=shared_id.1\n",
+        encoding="utf-8",
+    )
+    gff2 = tmp_path / "a2.gff3"
+    gff2.write_text(
+        "##gff-version 3\n"
+        "chr1\taegis\tgene\t100\t500\t.\t+\t.\tID=shared_id\n"
+        "chr1\taegis\tmRNA\t100\t500\t.\t+\t.\tID=shared_id.1;Parent=shared_id\n"
+        "chr1\taegis\texon\t100\t500\t.\t+\t.\tID=shared_id.1.e1;Parent=shared_id.1\n",
+        encoding="utf-8",
+    )
+
+    a1 = Annotation(str(gff1), name="a1", quiet=True)
+    a2 = Annotation(str(gff2), name="a2", quiet=True)
+
+    a1.overlaps.detect(quiet=True)
+    df_self_unique = a1.overlaps.export(export_self=True, NAs=False, quiet=True)
+    df_self_dup = a1.overlaps.export(export_self=True, NAs=False, include_duplicates=True, quiet=True)
+    assert len(df_self_unique) == 1
+    assert set(zip(df_self_dup["gene_id_A"], df_self_dup["gene_id_B"])) == {("g1", "g2"), ("g2", "g1")}
+
+    a1.overlaps.detect(a2, clear=False, quiet=True)
+    df_other_dup = a1.overlaps.export(export_self=False, NAs=True, include_duplicates=True, quiet=True)
+    overlap_rows = df_other_dup[df_other_dup["overlap_score"] > 0]
+    assert set(zip(overlap_rows["gene_id_A"], overlap_rows["gene_id_A_origin"], overlap_rows["gene_id_B"], overlap_rows["gene_id_B_origin"])) == {
+        ("g1", "a1", "shared_id", "a2"),
+        ("shared_id", "a2", "g1", "a1"),
+        ("g2", "a1", "shared_id", "a2"),
+        ("shared_id", "a2", "g2", "a1"),
+    }
+    # a1's non-overlapping 'shared_id' must still appear as NA even though a2's overlapping gene has the same ID
+    na_rows = df_other_dup[df_other_dup["overlap_score"] == 0]
+    assert list(na_rows["gene_id_A"]) == ["shared_id"]
+    assert list(na_rows["gene_id_A_origin"]) == ["a1"]
+
+

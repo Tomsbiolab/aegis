@@ -576,7 +576,7 @@ class AnnotationOverlaps(AnnotationComponent):
             for g in genes.values():
                 g.quality.overlap_with_selected_exon = False
 
-    def export(self, filepath: str | None = None, output_dir: str | None = None, filename: str | None = None, subfolder_name: str = "overlaps", subfolder: bool = False, save_csv: bool = False, use_annot_dir: bool = False, overlap_threshold: int = 6, verbose: bool = True, synteny: bool = False, NAs: bool = True, export_self: bool = False, quiet: bool = False, copies_info: bool = False, sep: str = "\t", extension: str = "", use_name_not_id: bool = False,
+    def export(self, filepath: str | None = None, output_dir: str | None = None, filename: str | None = None, subfolder_name: str = "overlaps", subfolder: bool = False, save_csv: bool = False, use_annot_dir: bool = False, overlap_threshold: int = 6, verbose: bool = True, synteny: bool = False, NAs: bool = True, export_self: bool = False, quiet: bool = False, copies_info: bool = False, include_duplicates: bool = False, sep: str = "\t", extension: str = "", use_name_not_id: bool = False,
                # Deprecated arguments
                output_file: str | None = None, custom_path: str | None = None, export_csv: bool | None = None
                ) -> pd.DataFrame:
@@ -693,13 +693,28 @@ class AnnotationOverlaps(AnnotationComponent):
             eq_df = pd.DataFrame(rows, columns=cols)
 
         if export_mode == "self":
-            eq_df["sorted_id_pair"] = eq_df.apply(lambda row: tuple(sorted([row["gene_id_A"], row["gene_id_B"]])), axis=1)
-            eq_df = eq_df.drop_duplicates(subset="sorted_id_pair").drop(columns="sorted_id_pair")
+            if include_duplicates:
+                eq_df = eq_df.drop_duplicates(subset=["gene_id_A", "gene_id_B"])
+            else:
+                eq_df["sorted_id_pair"] = eq_df.apply(lambda row: tuple(sorted([row["gene_id_A"], row["gene_id_B"]])), axis=1)
+                eq_df = eq_df.drop_duplicates(subset="sorted_id_pair").drop(columns="sorted_id_pair")
             eq_df.drop(inplace=True, columns=["gene_id_A_origin", "gene_id_B_origin"])
 
         else:
             eq_df["sorted_id_pair"] = eq_df.apply(lambda row: tuple(sorted([f'{row["gene_id_A"]}_{row["gene_id_A_origin"]}', f'{row["gene_id_B"]}_{row["gene_id_B_origin"]}'])), axis=1)
             eq_df = eq_df.drop_duplicates(subset="sorted_id_pair").drop(columns="sorted_id_pair")
+            if include_duplicates and not eq_df.empty:
+                flipped = eq_df.copy()
+                for col_a, col_b in (
+                    ("gene_id_A", "gene_id_B"),
+                    ("gene_id_A_origin", "gene_id_B_origin"),
+                    ("gene_id_A_synteny_conserved", "gene_id_B_synteny_conserved"),
+                    ("gene_id_A_copy", "gene_id_B_copy"),
+                ):
+                    if col_a in flipped.columns and col_b in flipped.columns:
+                        flipped[col_a] = eq_df[col_b]
+                        flipped[col_b] = eq_df[col_a]
+                eq_df = pd.concat([eq_df, flipped], ignore_index=True)
 
         if NAs:
 
@@ -708,7 +723,7 @@ class AnnotationOverlaps(AnnotationComponent):
             if export_mode == "self":
                 overlapping_genes = set(pd.concat([eq_df["gene_id_A"], eq_df["gene_id_B"]]).dropna()) if not eq_df.empty else set()
             else:
-                overlapping_genes = set(eq_df["gene_id_A"].dropna()) if not eq_df.empty else set()
+                overlapping_genes = set(eq_df.loc[eq_df["gene_id_A_origin"] == self._annot.name, "gene_id_A"].dropna()) if not eq_df.empty else set()
 
             na_rows = []
 
