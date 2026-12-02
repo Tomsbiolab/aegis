@@ -3,7 +3,7 @@ from typer.testing import CliRunner
 
 from aegis.cli import app
 
-runner = CliRunner(env={"_TYPER_FORCE_DISABLE_TERMINAL": "1"})
+runner = CliRunner(env={"_TYPER_FORCE_DISABLE_TERMINAL": "1", "COLUMNS": "160"})
 
 
 def test_suite_panel_orders_all_tools():
@@ -245,14 +245,15 @@ def test_progressive_help_hides_advanced_panels_and_expands_on_full_help():
         assert res_basic.exit_code == 0
         assert res_full.exit_code == 0
         assert "--full-help" in res_basic.stdout
-        assert "Additional option panels hidden for brevity" in res_basic.stdout
-        assert hidden_panel in res_basic.stdout  # listed in epilog summary
+        basic_flat = " ".join(res_basic.stdout.split())
+        assert "Additional option panels hidden for brevity" in basic_flat
+        assert hidden_panel in basic_flat  # listed in epilog summary
         assert f"─ {hidden_panel} ─" not in res_basic.stdout  # not rendered as a panel
         assert hidden_flag not in res_basic.stdout
 
         assert f"─ {hidden_panel} ─" in res_full.stdout
         assert hidden_flag in res_full.stdout
-        assert "Additional option panels hidden for brevity" not in res_full.stdout
+        assert "Additional option panels hidden for brevity" not in " ".join(res_full.stdout.split())
 
 
 def test_tidy_full_help_preserves_permanently_hidden_flags():
