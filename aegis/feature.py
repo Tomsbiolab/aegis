@@ -125,8 +125,11 @@ class Feature():
     _ACTIVE_GENOME: Genome | None = None
     _ACTIVE_HARD_GENOME: Genome | None = None
 
-    # Trailing number of an id (used to keep numbering when renaming); subfeature classes only
-    # accept it after their type name, so e.g. the version in 'cds-NP_065184.2' is not read as one
+    # Sentinel distinguishing an omitted original_id (defaults to feature_id) from explicit None (synthetic ID)
+    _UNSET: object = object()
+
+    # Trailing number of an id (used to keep numbering when renaming); Transcript and subfeature classes
+    # restrict this to separated / type-prefixed numbers so accession or locus digits are not read as one
     _ID_NUMBER_RE = re.compile(r'(\d+)$')
 
     id: str
@@ -142,7 +145,7 @@ class Feature():
     phase:None|int
     strand:str
     feature_id:str
-    original_id:str
+    original_id:str|None
     coding:bool
     _quality: FeatureQuality | None
     _attributes: FeatureAttributes | None
@@ -156,10 +159,10 @@ class Feature():
     attributes_to_ignore_when_reading_gff:set = aegis_state_attributes | derived_state_attributes
     # CDS attributes that change or explain translation; kept on CDS rows even in clean GFF output
     translation_attributes:set = {"transl_table", "transl_except", "exception"}
-    def __init__(self, feature_id:str, ch:str, source:str, feature:str, strand:str, start:int, end:int, score:str, parents:list[str]=[], attributes:dict={}, phase:int|None=None):
+    def __init__(self, feature_id:str, ch:str, source:str, feature:str, strand:str, start:int, end:int, score:str, parents:list[str]=[], attributes:dict={}, phase:int|None=None, original_id:str|None=_UNSET):
         
         self.id = feature_id
-        self.original_id = feature_id
+        self.original_id = feature_id if original_id is Feature._UNSET else original_id
         self.ch = ch
         self.source = source
         self.feature = feature
@@ -255,6 +258,8 @@ class Feature():
             if original:
                 self.original_id_number = int(match.group(1))
             self.id_number = int(match.group(1))
+        else:
+            self.id_number = None
 
     @property
     def size(self) -> int:
@@ -400,7 +405,9 @@ class Feature():
 
     def non_id_names(self) -> list[str]:
         """Names that are not, ignoring case, an ID the feature has or had (e.g. Araport 'ID=AT4G00005;Name=AT4G00005')."""
-        ids = {self.id.casefold(), self.original_id.casefold()}
+        ids = {self.id.casefold()}
+        if self.original_id is not None:
+            ids.add(self.original_id.casefold())
         return [n for n in (self.names or ()) if n.casefold() not in ids]
 
     def symbol_values(self) -> list[str]:

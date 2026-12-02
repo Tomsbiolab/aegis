@@ -29,8 +29,8 @@ class CDS(Feature):
     transl_except: tuple[tuple[int, int, str], ...]
     exception: str|None
 
-    def __init__(self, CDS_segments:list, feature_id:str, ch:str, source:str, feature:str, strand:str, start:int, end:int, score:str, parents:list[str]=[], attributes:dict={}):
-        super().__init__(feature_id, ch, source, feature, strand, start, end, score, parents, attributes)    
+    def __init__(self, CDS_segments:list, feature_id:str, ch:str, source:str, feature:str, strand:str, start:int, end:int, score:str, parents:list[str]=[], attributes:dict={}, original_id:str|None=Feature._UNSET):
+        super().__init__(feature_id, ch, source, feature, strand, start, end, score, parents, attributes, original_id=original_id)    
         self.main = False
         self.CDS_segments = CDS_segments
         self.update_span()
@@ -199,7 +199,6 @@ class CDS(Feature):
             cs_count += 1
 
             if rename_cs:
-
                 if cds_segment_ids:
                     cs.id = f"{self.id}{sep}{cs_count}"
                 else:
@@ -518,7 +517,7 @@ class CDS(Feature):
                     segment_attributes = self.CDS_segments[0].misc_attributes if self.CDS_segments else None
 
                     for start, end in corrected_segments:
-                        new_segment = Feature(feature_id=self.id, ch=self.ch, start=start, end=end, strand=self.strand, parents=new_parents, source=self.source, score=self.score, feature=self.feature)
+                        new_segment = Feature(feature_id=self.id, ch=self.ch, start=start, end=end, strand=self.strand, parents=new_parents, source=self.source, score=self.score, feature=self.feature, original_id=self.original_id)
                         new_segment._genome_context = self._genome_context
                         if segment_attributes:
                             new_segment.misc_attributes = segment_attributes[:]
@@ -713,8 +712,8 @@ class Exon(Feature):
 
     _ID_NUMBER_RE = re.compile(r'(?:^|[^A-Za-z])(?:exon|e)[:_.\-]?(\d+)$', re.IGNORECASE)
 
-    def __init__(self, feature_id:str, ch:str, source:str, feature:str, strand:str, start:int, end:int, score:str, parents:list[str]=[], attributes:dict={}):
-        super().__init__(feature_id, ch, source, feature, strand, start, end, score, parents, attributes)
+    def __init__(self, feature_id:str, ch:str, source:str, feature:str, strand:str, start:int, end:int, score:str, parents:list[str]=[], attributes:dict={}, original_id:str|None=Feature._UNSET):
+        super().__init__(feature_id, ch, source, feature, strand, start, end, score, parents, attributes, original_id=original_id)
 
 class UTR(Feature):
 
@@ -723,8 +722,8 @@ class UTR(Feature):
     __slots__ = ('prime', 'provisional')
 
     _ID_NUMBER_RE = re.compile(r'(?:^|[^A-Za-z])(?:five_prime_utr|three_prime_utr|utr|u)[:_.\-]?(\d+)$', re.IGNORECASE)
-    def __init__(self, feature_id:str, ch:str, source:str, feature:str, strand:str, start:int, end:int, score:str, parents:list[str]=[], attributes:dict={}):
-        super().__init__(feature_id, ch, source, feature, strand, start, end, score, parents, attributes)
+    def __init__(self, feature_id:str, ch:str, source:str, feature:str, strand:str, start:int, end:int, score:str, parents:list[str]=[], attributes:dict={}, original_id:str|None=Feature._UNSET):
+        super().__init__(feature_id, ch, source, feature, strand, start, end, score, parents, attributes, original_id=original_id)
         self.provisional = False
         feat_lower = str(feature).lower()
         if "5" in feat_lower or "five" in feat_lower:
@@ -736,8 +735,8 @@ class Intron(Feature):
     __slots__ = ('intra_coding',)
     canonical_seqs = ["GT-AG", "GC-AG", "AT-AC"]
 
-    def __init__(self, feature_id:str, ch:str, source:str, feature:str, strand:str, start:int, end:int, score:str, parents:list[str]=[], attributes:dict={}):
-        super().__init__(feature_id, ch, source, feature, strand, start, end, score, parents, attributes)
+    def __init__(self, feature_id:str, ch:str, source:str, feature:str, strand:str, start:int, end:int, score:str, parents:list[str]=[], attributes:dict={}, original_id:str|None=Feature._UNSET):
+        super().__init__(feature_id, ch, source, feature, strand, start, end, score, parents, attributes, original_id=original_id)
         self.intra_coding = False
 
     @property

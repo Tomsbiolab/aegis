@@ -237,6 +237,12 @@ class Annotation():
 
         staging = self.load_data(gff_file, encoding=encoding, chosen_chromosomes=chosen_chromosomes, chosen_coordinates=chosen_coordinates, skip_atypical_features=skip_atypical_features, quiet=quiet)
 
+        # GTF subfeatures have no ID in the input; convert_gtf_to_gff3 synthesises IDs for them
+        if self.input_format == "gtf":
+            for stage in ("exon", "CDS", "UTR", "miRNA"):
+                for entry in staging[stage]:
+                    entry.original_id = None
+
         if isinstance(link_by, str):
             link_by = tuple(k.strip() for k in link_by.split(",") if k.strip())
         self._link_by_shared_attribute(staging, tuple(link_by or ()), create_features=infer_genes_from_subfeatures, quiet=quiet)
@@ -907,7 +913,7 @@ class Annotation():
                     else:
                         self.features[ft] += 1
                     chromosomes_t.add(ch)
-                    atypical = Feature(ID, ch, source, ft, strand, start, end, score, parents, attributes)
+                    atypical = Feature(ID, ch, source, ft, strand, start, end, score, parents, attributes, original_id=entry.original_id)
                     # written back as read: Derives_from is not a Parent (gene model features are linked by Parent alone)
                     if entry.parent_key != "Parent":
                         atypical.attribute_keys = {**(atypical.attribute_keys or {}), "Parent": entry.parent_key}
@@ -1052,7 +1058,7 @@ class Annotation():
                             start=min(m.start for m in members), end=max(m.end for m in members),
                             score=".", strand=template.strand, attributes={}, id=ID, parents=parents,
                             pseudogene=False, transposable=False, decreasing_coordinates=False,
-                            line=0) # created, not read: no place in the file order
+                            line=0, original_id=None) # created, not read: no place in the file order
 
         linked, not_linked = [], []
 
@@ -1256,6 +1262,7 @@ class Annotation():
 
     def _add_gene(self, entry, rename_repeated_id:bool=False, skip_orphaned_features:bool=False, quiet:bool=False):
         ID = entry.id
+        orig_id = entry.original_id
         transposable = entry.transposable
         pseudogene = entry.pseudogene
         ch = entry.ch
@@ -1274,20 +1281,20 @@ class Annotation():
 
         if ID not in self.all_gene_ids:
             self.all_gene_ids[ID] = ch
-            self.chrs[ch][ID] = Gene(pseudogene, transposable, ID, ch, source, ft, strand, start, end, score, [], attributes)
+            self.chrs[ch][ID] = Gene(pseudogene, transposable, ID, ch, source, ft, strand, start, end, score, [], attributes, original_id=orig_id)
         else:
             self.errors["repeated_gene_IDs"].add(ID)
             if not rename_repeated_id:
                 if not quiet:
                     print(f"{self.id} Error: repeated gene ID {ID} will not be added as a gene based on the chosen parameter (rename_repeated_id={rename_repeated_id})")
                 if not skip_orphaned_features:
-                    self.orphaned_features.append(Feature(ID, ch, source, ft, strand, start, end, score, [], attributes))
+                    self.orphaned_features.append(Feature(ID, ch, source, ft, strand, start, end, score, [], attributes, original_id=orig_id))
             else:
                 renamed_id = self._get_unique_gene_id(ID)
                 if not quiet:
                     print(f"{self.id} Warning: repeated gene id {ID} was renamed to {renamed_id}")
                 self.all_gene_ids[renamed_id] = ch
-                self.chrs[ch][renamed_id] = Gene(pseudogene, transposable, renamed_id, ch, source, ft, strand, start, end, score, [], attributes)
+                self.chrs[ch][renamed_id] = Gene(pseudogene, transposable, renamed_id, ch, source, ft, strand, start, end, score, [], attributes, original_id=orig_id)
                 if ID not in self._gene_info:
                     self._gene_info[ID] = {ID, renamed_id}
                 else:
@@ -1295,6 +1302,7 @@ class Annotation():
 
     def _add_transcript(self, entry, rename_repeated_id:bool=False, infer_gene_from_transcript:bool=False, skip_orphaned_features:bool=False, quiet:bool=False):
         ID = entry.id
+        orig_id = entry.original_id
         ch = entry.ch
         source = entry.source
         ft = entry.feature
@@ -1323,7 +1331,7 @@ class Annotation():
                 print(f"{self.id} Error: {ID} transcript refers to more than 1 gene. Parents = {parents}. The transcript will not be added to any of the parental genes")
             self.errors["transcript_to_more_than_1_gene"].add(ID)
             if not skip_orphaned_features:
-                self.orphaned_features.append(Feature(ID, ch, source, ft, strand, start, end, score, parents, attributes))
+                self.orphaned_features.append(Feature(ID, ch, source, ft, strand, start, end, score, parents, attributes, original_id=orig_id))
 
         elif not parents:
             """
@@ -1346,11 +1354,12 @@ class Annotation():
 
                 if created_gene_id not in self.all_gene_ids and unique_t_id not in self.all_transcript_ids:
                     entry.id = created_gene_id
+                    entry.original_id = None
                     entry.feature = "gene"
                     self._add_gene(entry, quiet=quiet)
 
                     self.all_transcript_ids[unique_t_id] = (ch, created_gene_id)
-                    self.chrs[ch][created_gene_id].transcripts[unique_t_id] = Transcript(unique_t_id, ch, source, ft, strand, start, end, score, [created_gene_id], attributes)
+                    self.chrs[ch][created_gene_id].transcripts[unique_t_id] = Transcript(unique_t_id, ch, source, ft, strand, start, end, score, [created_gene_id], attributes, original_id=orig_id)
                     if unique_t_id != ID:
                         if ID in self._transcript_info:
                             self._transcript_info[ID].add(unique_t_id)
@@ -1377,7 +1386,7 @@ class Annotation():
                     self.warnings["self_parented_transcript"].add(ID)
                     self._note("transcripts had their own id as a parent so they were ignored", f"Transcript {ID} has its own id as a parent so this transcript feature was ignored", "self_parented_transcript", quiet)
                     if not skip_orphaned_features:
-                        self.orphaned_features.append(Feature(ID, ch, source, ft, strand, start, end, score, parents, attributes))
+                        self.orphaned_features.append(Feature(ID, ch, source, ft, strand, start, end, score, parents, attributes, original_id=orig_id))
 
             elif parent not in self.all_gene_ids:
 
@@ -1387,11 +1396,12 @@ class Annotation():
 
                     if unique_t_id not in self.all_transcript_ids:
                         entry.id = parent
+                        entry.original_id = None
                         entry.feature = "gene"
                         self._add_gene(entry, quiet=quiet)
 
                         self.all_transcript_ids[unique_t_id] = (ch, parent)
-                        self.chrs[ch][parent].transcripts[unique_t_id] = Transcript(unique_t_id, ch, source, ft, strand, start, end, score, parents, attributes)
+                        self.chrs[ch][parent].transcripts[unique_t_id] = Transcript(unique_t_id, ch, source, ft, strand, start, end, score, parents, attributes, original_id=orig_id)
                         if unique_t_id != ID:
                             if ID in self._transcript_info:
                                 self._transcript_info[ID].add(unique_t_id)
@@ -1425,7 +1435,7 @@ class Annotation():
                     found = True
                     if unique_t_id not in self.all_transcript_ids:
                         self.all_transcript_ids[unique_t_id] = (ch, parent)
-                        self.chrs[ch][parent].transcripts[unique_t_id] = Transcript(unique_t_id, ch, source, ft, strand, start, end, score, [parent], attributes)
+                        self.chrs[ch][parent].transcripts[unique_t_id] = Transcript(unique_t_id, ch, source, ft, strand, start, end, score, [parent], attributes, original_id=orig_id)
                         if unique_t_id != ID:
                             if ID in self._transcript_info:
                                 self._transcript_info[ID].add(unique_t_id)
@@ -1451,20 +1461,20 @@ class Annotation():
                     else:
                         print(f"{self.id} Error: {ID} transcript could not be assigned to any gene. Possibly due to unforseen id clash issue")
                     if not skip_orphaned_features:
-                        self.orphaned_features.append(Feature(ID, ch, source, ft, strand, start, end, score, parents, attributes))
+                        self.orphaned_features.append(Feature(ID, ch, source, ft, strand, start, end, score, parents, attributes, original_id=orig_id))
 
             elif self.all_gene_ids[parent] != ch:
                 self.errors["transcript_to_gene_other_chr"].add(ID)
                 if not quiet:
                     print(f"{self.id} Error: {ID} transcript refers to a gene in a different chromosome, it could not be assigned to a gene")
                 if not skip_orphaned_features:
-                    self.orphaned_features.append(Feature(ID, ch, source, ft, strand, start, end, score, parents, attributes))
+                    self.orphaned_features.append(Feature(ID, ch, source, ft, strand, start, end, score, parents, attributes, original_id=orig_id))
 
             else:
 
                 if unique_t_id not in self.all_transcript_ids:
                     self.all_transcript_ids[unique_t_id] = (ch, parent)
-                    self.chrs[ch][parent].transcripts[unique_t_id] = Transcript(unique_t_id, ch, source, ft, strand, start, end, score, parents, attributes)
+                    self.chrs[ch][parent].transcripts[unique_t_id] = Transcript(unique_t_id, ch, source, ft, strand, start, end, score, parents, attributes, original_id=orig_id)
                     if unique_t_id != ID:
                         if ID in self._transcript_info:
                             self._transcript_info[ID].add(unique_t_id)
@@ -1556,7 +1566,7 @@ class Annotation():
                 self.warnings["missing_subfeature_parent"].add(entry.id)
                 self._note("start/stop codon rows could not be assigned to a transcript", f"{entry.feature} {entry.id} could not be assigned to a transcript (parents: {entry.parents})", "missing_subfeature_parent", quiet)
                 if not skip_orphaned_features:
-                    self.orphaned_features.append(Feature(entry.id, entry.ch, entry.source, entry.feature, entry.strand, entry.start, entry.end, entry.score, entry.parents, entry.attributes))
+                    self.orphaned_features.append(Feature(entry.id, entry.ch, entry.source, entry.feature, entry.strand, entry.start, entry.end, entry.score, entry.parents, entry.attributes, original_id=entry.original_id))
                 continue
 
             for t in transcripts:
@@ -1599,16 +1609,17 @@ class Annotation():
                     count += 1
                     t_id = f"{ID}_t{count}"
                 self.all_transcript_ids[t_id] = (ch, ID)
-                self.chrs[ch][ID].transcripts[t_id] = Transcript(t_id, ch, entry.source, entry.feature, entry.strand, entry.start, entry.end, entry.score, [ID], entry.attributes)
+                self.chrs[ch][ID].transcripts[t_id] = Transcript(t_id, ch, entry.source, entry.feature, entry.strand, entry.start, entry.end, entry.score, [ID], entry.attributes, original_id=entry.original_id)
                 self._note("transcripts had their gene's id as their own id and parent, so they were kept renamed as {gene id}_t1", f"Transcript {ID} has its own id as a parent, kept as transcript {t_id} of gene {ID}", "self_parented_transcript", quiet)
             else:
                 self._note("transcripts had their own id as a parent so they were ignored", f"Transcript {ID} has its own id as a parent so this transcript feature was ignored", "self_parented_transcript", quiet)
                 if not skip_orphaned_features:
-                    self.orphaned_features.append(Feature(ID, ch, entry.source, entry.feature, entry.strand, entry.start, entry.end, entry.score, entry.parents, entry.attributes))
+                    self.orphaned_features.append(Feature(ID, ch, entry.source, entry.feature, entry.strand, entry.start, entry.end, entry.score, entry.parents, entry.attributes, original_id=entry.original_id))
         self._self_parented_transcripts = []
 
     def _add_subfeature(self, entry, ft_level, infer_gene_and_transcript_from_subfeatures:bool=False, only_infer_if_none_of_the_parents_exist:bool=True, skip_orphaned_features:bool=False, liftover_exception:bool=True, quiet:bool=False):
         ID = entry.id
+        orig_id = entry.original_id
         ch = entry.ch
         source = entry.source
         ft = entry.feature
@@ -1632,7 +1643,7 @@ class Annotation():
                     print(f"{self.id} Warning: No parent provided so the following {ft} subfeature {ID} could not be assigned to any transcript")
 
                 if not skip_orphaned_features:
-                    self.orphaned_features.append(Feature(ID, ch, source, ft, strand, start, end, score, parents, attributes, phase=phase))
+                    self.orphaned_features.append(Feature(ID, ch, source, ft, strand, start, end, score, parents, attributes, phase=phase, original_id=orig_id))
             
             elif infer_gene_and_transcript_from_subfeatures:
 
@@ -1648,19 +1659,21 @@ class Annotation():
                     if not quiet and ft != "nucleotide_to_protein_match":
                         print(f"{self.id} Warning: {ft} {ID} subfeature was assigned to created transcript {created_transcript} and created gene {created_gene}")
                     entry.id = created_gene
+                    entry.original_id = None
                     entry.feature = "gene"
                     self._add_gene(entry, quiet=quiet)
 
                 if created_transcript not in self.all_transcript_ids:
                     entry.id = created_transcript
+                    entry.original_id = None
                     entry.feature = "transcript"
                     entry.parents = [created_gene]
                     self._add_transcript(entry, quiet=quiet, skip_orphaned_features=skip_orphaned_features)
 
                 if ft_level == "CDS":
-                    self.chrs[ch][created_gene].transcripts[created_transcript].temp_CDSs.append(Feature(ID, ch, source, ft, strand, start, end, score, [created_transcript], attributes, phase=phase))
+                    self.chrs[ch][created_gene].transcripts[created_transcript].temp_CDSs.append(Feature(ID, ch, source, ft, strand, start, end, score, [created_transcript], attributes, phase=phase, original_id=orig_id))
                 else:
-                    self.chrs[ch][created_gene].transcripts[created_transcript].exons.append(Exon(ID, ch, source, ft, strand, start, end, score, [created_transcript], attributes))
+                    self.chrs[ch][created_gene].transcripts[created_transcript].exons.append(Exon(ID, ch, source, ft, strand, start, end, score, [created_transcript], attributes, original_id=orig_id))
 
             else:
 
@@ -1668,7 +1681,7 @@ class Annotation():
                     print(f"{self.id} Warning: No parent provided and infer_gene_and_transcript_from_subfeatures={infer_gene_and_transcript_from_subfeatures} so the following {ft} subfeature {ID} could not be assigned to a created transcript")
 
                 if not skip_orphaned_features:
-                    self.orphaned_features.append(Feature(ID, ch, source, ft, strand, start, end, score, parents, attributes, phase=phase))
+                    self.orphaned_features.append(Feature(ID, ch, source, ft, strand, start, end, score, parents, attributes, phase=phase, original_id=orig_id))
 
         true_orphans = True
 
@@ -1686,19 +1699,19 @@ class Annotation():
                         if not quiet:
                             print(f"{self.id} Error: {ID} subfeature refers to a transcript in a different chromosome, it could not be assigned to its parent")
                         if not skip_orphaned_features:
-                            self.orphaned_features.append(Feature(ID, ch, source, ft, strand, start, end, score, parents, attributes, phase=phase))
+                            self.orphaned_features.append(Feature(ID, ch, source, ft, strand, start, end, score, parents, attributes, phase=phase, original_id=orig_id))
                         continue
 
                     gene_parent = self.all_transcript_ids[parent][1]
 
                     if ft_level == "CDS":
-                        self.chrs[ch][gene_parent].transcripts[parent].temp_CDSs.append(Feature(ID, ch, source, ft, strand, start, end, score, parents, attributes, phase=phase))
+                        self.chrs[ch][gene_parent].transcripts[parent].temp_CDSs.append(Feature(ID, ch, source, ft, strand, start, end, score, parents, attributes, phase=phase, original_id=orig_id))
                     elif ft_level == "exon":
-                        self.chrs[ch][gene_parent].transcripts[parent].exons.append(Exon(ID, ch, source, ft, strand, start, end, score, parents, attributes))
+                        self.chrs[ch][gene_parent].transcripts[parent].exons.append(Exon(ID, ch, source, ft, strand, start, end, score, parents, attributes, original_id=orig_id))
                     elif ft_level == "UTR":
-                        self.chrs[ch][gene_parent].transcripts[parent].temp_UTRs.append(UTR(ID, ch, source, ft, strand, start, end, score, parents, attributes))
+                        self.chrs[ch][gene_parent].transcripts[parent].temp_UTRs.append(UTR(ID, ch, source, ft, strand, start, end, score, parents, attributes, original_id=orig_id))
                     else:
-                        self.chrs[ch][gene_parent].transcripts[parent].miRNAs.append(Feature(ID, ch, source, ft, strand, start, end, score, parents, attributes))
+                        self.chrs[ch][gene_parent].transcripts[parent].miRNAs.append(Feature(ID, ch, source, ft, strand, start, end, score, parents, attributes, original_id=orig_id))
                         self._miRNA_info.add(ID)
 
                 elif parent in self.all_gene_ids:
@@ -1707,7 +1720,7 @@ class Annotation():
                         if not quiet:
                             print(f"{self.id} Error: {ID} subfeature refers to a gene in a different chromosome, it could not be assigned to its parent")
                         if not skip_orphaned_features:
-                            self.orphaned_features.append(Feature(ID, ch, source, ft, strand, start, end, score, parents, attributes, phase=phase))
+                            self.orphaned_features.append(Feature(ID, ch, source, ft, strand, start, end, score, parents, attributes, phase=phase, original_id=orig_id))
                         continue
 
                     # cases where subfeature directly references a pseudogene creating a pseudotranscript for the pseudogene
@@ -1727,7 +1740,7 @@ class Annotation():
                                 count += 1
                                 pseudo_t = f"{base_pseudo_t}_{count}"
                             # PSEUDOGENES referred to by transcript subfeatures are given a single pseudotranscript
-                            gene_obj.transcripts[pseudo_t] = Transcript(pseudo_t, gene_obj.ch, gene_obj.source, "pseudotranscript", gene_obj.strand, gene_obj.start, gene_obj.end, gene_obj.score, [parent])
+                            gene_obj.transcripts[pseudo_t] = Transcript(pseudo_t, gene_obj.ch, gene_obj.source, "pseudotranscript", gene_obj.strand, gene_obj.start, gene_obj.end, gene_obj.score, [parent], original_id=None)
                             self.all_transcript_ids[pseudo_t] = (ch, parent)
                         else:
                             pseudo_t = next(
@@ -1738,17 +1751,17 @@ class Annotation():
 
                         if pseudo_t is not None and pseudo_t in gene_obj.transcripts:
                             if ft_level == "CDS":
-                                gene_obj.transcripts[pseudo_t].temp_CDSs.append(Feature(ID, ch, source, ft, strand, start, end, score, [pseudo_t], attributes, phase=phase))
+                                gene_obj.transcripts[pseudo_t].temp_CDSs.append(Feature(ID, ch, source, ft, strand, start, end, score, [pseudo_t], attributes, phase=phase, original_id=orig_id))
                             elif ft_level == "exon":
-                                gene_obj.transcripts[pseudo_t].exons.append(Exon(ID, ch, source, ft, strand, start, end, score, [pseudo_t], attributes))
+                                gene_obj.transcripts[pseudo_t].exons.append(Exon(ID, ch, source, ft, strand, start, end, score, [pseudo_t], attributes, original_id=orig_id))
                             elif ft_level == "UTR":
-                                gene_obj.transcripts[pseudo_t].temp_UTRs.append(UTR(ID, ch, source, ft, strand, start, end, score, [pseudo_t], attributes))
+                                gene_obj.transcripts[pseudo_t].temp_UTRs.append(UTR(ID, ch, source, ft, strand, start, end, score, [pseudo_t], attributes, original_id=orig_id))
                             else:
-                                gene_obj.transcripts[pseudo_t].miRNAs.append(Feature(ID, ch, source, ft, strand, start, end, score, [pseudo_t], attributes))
+                                gene_obj.transcripts[pseudo_t].miRNAs.append(Feature(ID, ch, source, ft, strand, start, end, score, [pseudo_t], attributes, original_id=orig_id))
                                 self._miRNA_info.add(ID)
                         else:
                             if not skip_orphaned_features:
-                                self.orphaned_features.append(Feature(ID, ch, source, ft, strand, start, end, score, parents, attributes, phase=phase))
+                                self.orphaned_features.append(Feature(ID, ch, source, ft, strand, start, end, score, parents, attributes, phase=phase, original_id=orig_id))
                             if not quiet:
                                 print(f"{self.id} Error: {parent} pseudogene already had a transcript which {ft} subfeature {ID} ignores")
 
@@ -1759,7 +1772,7 @@ class Annotation():
                             if not infer_gene_and_transcript_from_subfeatures:
                                 self.warnings["subfeature_to_gene"].add(ID)
                                 if not skip_orphaned_features:
-                                    self.orphaned_features.append(Feature(ID, ch, source, ft, strand, start, end, score, parents, attributes, phase=phase))
+                                    self.orphaned_features.append(Feature(ID, ch, source, ft, strand, start, end, score, parents, attributes, phase=phase, original_id=orig_id))
                                 if not quiet:
                                     print(f"{self.id} Warning: {ft} subfeature {ID} references {parent} which is a gene, but since infer_gene_and_transcript_from_subfeatures is False, the gene and transcript were not auto-created.")
                             else:
@@ -1774,20 +1787,20 @@ class Annotation():
                                 self.chrs[ch][parent].transcripts[auto_t_id] = Transcript(
                                     auto_t_id, gene_obj.ch, gene_obj.source, "mRNA",
                                     gene_obj.strand, gene_obj.start, gene_obj.end,
-                                    gene_obj.score, [parent])
+                                    gene_obj.score, [parent], original_id=None)
                                 self._note("genes with subfeatures but no transcripts got an auto-created transcript", f"{ft} subfeature {ID} references {parent} gene which has no transcripts, auto-created transcript {auto_t_id}", "subfeature_to_gene", quiet)
                                 self.warnings["subfeature_to_gene"].add(ID)
                         # correctly linking the subfeature to the single transcript that exists
                         if len(self.chrs[ch][parent].transcripts) == 1:
                             temp_id = list(self.chrs[ch][parent].transcripts.keys())[0]
                             if ft_level == "CDS":
-                                self.chrs[ch][parent].transcripts[temp_id].temp_CDSs.append(Feature(ID, ch, source, ft, strand, start, end, score, [temp_id], attributes, phase=phase))
+                                self.chrs[ch][parent].transcripts[temp_id].temp_CDSs.append(Feature(ID, ch, source, ft, strand, start, end, score, [temp_id], attributes, phase=phase, original_id=orig_id))
                             elif ft_level == "exon":
-                                self.chrs[ch][parent].transcripts[temp_id].exons.append(Exon(ID, ch, source, ft, strand, start, end, score, [temp_id], attributes))
+                                self.chrs[ch][parent].transcripts[temp_id].exons.append(Exon(ID, ch, source, ft, strand, start, end, score, [temp_id], attributes, original_id=orig_id))
                             elif ft_level == "UTR":
-                                self.chrs[ch][parent].transcripts[temp_id].temp_UTRs.append(UTR(ID, ch, source, ft, strand, start, end, score, [temp_id], attributes))
+                                self.chrs[ch][parent].transcripts[temp_id].temp_UTRs.append(UTR(ID, ch, source, ft, strand, start, end, score, [temp_id], attributes, original_id=orig_id))
                             else:
-                                self.chrs[ch][parent].transcripts[temp_id].miRNAs.append(Feature(ID, ch, source, ft, strand, start, end, score, [temp_id], attributes))
+                                self.chrs[ch][parent].transcripts[temp_id].miRNAs.append(Feature(ID, ch, source, ft, strand, start, end, score, [temp_id], attributes, original_id=orig_id))
                                 self._miRNA_info.add(ID)  
                         elif len(self.chrs[ch][parent].transcripts) > 1:
                             if not quiet:
@@ -1798,7 +1811,7 @@ class Annotation():
                 elif parent in self._miRNA_info:
                     if ft_level == "exon":
                         if not skip_orphaned_features:
-                            self.orphaned_features.append(Feature(ID, ch, source, ft, strand, start, end, score, parents, attributes))
+                            self.orphaned_features.append(Feature(ID, ch, source, ft, strand, start, end, score, parents, attributes, original_id=orig_id))
                     elif not quiet:
                         print(f"Warning: {ft} subfeature {ID} references {parent} miRNA and this feature is not an exon.")
 
@@ -1810,21 +1823,21 @@ class Annotation():
                             print(f"{self.id} Warning: {ft} subfeature {ID} references {parent} which is not found in the annotation, possibly not transfered during liftover")
                         self.warnings["missing_subfeature_parent_liftover"].add(ID)
                         if not skip_orphaned_features:
-                            self.orphaned_features.append(Feature(ID, ch, source, ft, strand, start, end, score, parents, attributes))
+                            self.orphaned_features.append(Feature(ID, ch, source, ft, strand, start, end, score, parents, attributes, phase=phase, original_id=orig_id))
                         continue
 
                     else:
                         if not infer_gene_and_transcript_from_subfeatures:
                             self.warnings["missing_subfeature_parent"].add(ID)
                             if not skip_orphaned_features:
-                                self.orphaned_features.append(Feature(ID, ch, source, ft, strand, start, end, score, parents, attributes))
+                                self.orphaned_features.append(Feature(ID, ch, source, ft, strand, start, end, score, parents, attributes, phase=phase, original_id=orig_id))
                             if not quiet:
                                 print(f"{self.id} Warning: {ft} subfeature {ID} references {parent} which is not found in the annotation")
 
                         elif only_infer_if_none_of_the_parents_exist and not true_orphans:
                             self.warnings["missing_subfeature_parent"].add(ID)
                             if not skip_orphaned_features:
-                                self.orphaned_features.append(Feature(ID, ch, source, ft, strand, start, end, score, parents, attributes))
+                                self.orphaned_features.append(Feature(ID, ch, source, ft, strand, start, end, score, parents, attributes, phase=phase, original_id=orig_id))
                             if not quiet:
                                 print(f"{self.id} Warning: {ft} subfeature {ID} references {parent} which is not found in the annotation, although at least one of the listed parents was found")
 
@@ -1840,10 +1853,12 @@ class Annotation():
                                 inferred_g_id = f"{parent}_{count}_gene"
 
                             entry.id = inferred_g_id
+                            entry.original_id = None
                             entry.feature = "gene"
                             self._add_gene(entry, quiet=quiet)
 
                             entry.id = parent
+                            entry.original_id = None
                             entry.feature = "transcript"
                             entry.parents = [inferred_g_id]
                             self._add_transcript(entry, quiet=quiet, skip_orphaned_features=skip_orphaned_features)
@@ -1855,13 +1870,13 @@ class Annotation():
 
 
                             if ft_level == "CDS":
-                                self.chrs[ch][inferred_g_id].transcripts[parent].temp_CDSs.append(Feature(ID, ch, source, ft, strand, start, end, score, temp_parents, attributes, phase=phase))
+                                self.chrs[ch][inferred_g_id].transcripts[parent].temp_CDSs.append(Feature(ID, ch, source, ft, strand, start, end, score, temp_parents, attributes, phase=phase, original_id=orig_id))
                             elif ft_level == "exon":
-                                self.chrs[ch][inferred_g_id].transcripts[parent].exons.append(Exon(ID, ch, source, ft, strand, start, end, score, temp_parents, attributes))
+                                self.chrs[ch][inferred_g_id].transcripts[parent].exons.append(Exon(ID, ch, source, ft, strand, start, end, score, temp_parents, attributes, original_id=orig_id))
                             elif ft_level == "UTR":
-                                self.chrs[ch][inferred_g_id].transcripts[parent].temp_UTRs.append(UTR(ID, ch, source, ft, strand, start, end, score, temp_parents, attributes))
+                                self.chrs[ch][inferred_g_id].transcripts[parent].temp_UTRs.append(UTR(ID, ch, source, ft, strand, start, end, score, temp_parents, attributes, original_id=orig_id))
                             else:
-                                self.chrs[ch][inferred_g_id].transcripts[parent].miRNAs.append(Feature(ID, ch, source, ft, strand, start, end, score, temp_parents, attributes))
+                                self.chrs[ch][inferred_g_id].transcripts[parent].miRNAs.append(Feature(ID, ch, source, ft, strand, start, end, score, temp_parents, attributes, original_id=orig_id))
                                 self._miRNA_info.add(ID)
 
             # Cases where the transcript parent was repeated by id in the gff
@@ -1885,18 +1900,18 @@ class Annotation():
                     found = True
 
                     if ft_level == "CDS":
-                        self.chrs[ch][gene_parent].transcripts[parent].temp_CDSs.append(Feature(ID, ch, source, ft, strand, start, end, score, [parent], attributes, phase=phase))
+                        self.chrs[ch][gene_parent].transcripts[parent].temp_CDSs.append(Feature(ID, ch, source, ft, strand, start, end, score, [parent], attributes, phase=phase, original_id=orig_id))
                     elif ft_level == "exon":
-                        self.chrs[ch][gene_parent].transcripts[parent].exons.append(Exon(ID, ch, source, ft, strand, start, end, score, [parent], attributes))
+                        self.chrs[ch][gene_parent].transcripts[parent].exons.append(Exon(ID, ch, source, ft, strand, start, end, score, [parent], attributes, original_id=orig_id))
                     elif ft_level == "UTR":
-                        self.chrs[ch][gene_parent].transcripts[parent].temp_UTRs.append(UTR(ID, ch, source, ft, strand, start, end, score, [parent], attributes))
+                        self.chrs[ch][gene_parent].transcripts[parent].temp_UTRs.append(UTR(ID, ch, source, ft, strand, start, end, score, [parent], attributes, original_id=orig_id))
                     else:
-                        self.chrs[ch][gene_parent].transcripts[parent].miRNAs.append(Feature(ID, ch, source, ft, strand, start, end, score, [parent], attributes))
+                        self.chrs[ch][gene_parent].transcripts[parent].miRNAs.append(Feature(ID, ch, source, ft, strand, start, end, score, [parent], attributes, original_id=orig_id))
 
                 if not found and not quiet:
                     print(f"{self.id} Error: {ID} {ft} feature could not be assigned to any transcript. Possibly due to unforseen id clash issue")
                     if not skip_orphaned_features:
-                        self.orphaned_features.append(Feature(ID, ch, source, ft, strand, start, end, score, parents, attributes, phase=phase))
+                        self.orphaned_features.append(Feature(ID, ch, source, ft, strand, start, end, score, parents, attributes, phase=phase, original_id=orig_id))
 
     def _get_unique_transcript_id(self, t_id):
         unique_id = t_id
@@ -3817,7 +3832,7 @@ class Annotation():
             for o in self.orphaned_features:
                 o.source = new_source
         
-    def rename_ids(self, features:tuple[str,...]=("gene", "transcript", "CDS", "exon", "UTR"), keep_existing_ids_if_derived_from_base_id:bool=False, remove_point_suffix:bool=False, strip_gene_tag:bool=False, keep_subfeature_numbers:bool=False, cds_segment_ids:bool=False, prefix:str="", suffix:str="", spacer:int=100, sep:str="_", g_id_digits:int=5, t_id_digits:int=3, correspondences:bool=False, correspondences_output_dir:str | None = None, correspondences_extension=".tsv", correspondences_filename:str | None = None, correspondences_use_annot_dir:bool=False, correspondences_subfolder:bool=False, correspondences_subfolder_name:str="out_gffs", correspondences_filepath:str | None = None, old_id_names:Literal["alias", "keep"]="alias", quiet:bool=False,
+    def rename_ids(self, features:tuple[str,...]=("gene", "transcript", "CDS", "exon", "UTR"), keep_existing_ids_if_derived_from_base_id:bool=False, remove_point_suffix:bool=False, strip_gene_tag:bool|str|tuple[str, ...]|list[str]=False, keep_subfeature_numbers:bool=False, cds_segment_ids:bool=False, prefix:str="", suffix:str="", spacer:int=100, sep:str="_", g_id_digits:int=5, t_id_digits:int=3, correspondences:bool=False, correspondences_output_dir:str | None = None, correspondences_extension=".tsv", correspondences_filename:str | None = None, correspondences_use_annot_dir:bool=False, correspondences_subfolder:bool=False, correspondences_subfolder_name:str="out_gffs", correspondences_filepath:str | None = None, old_id_names:Literal["alias", "keep"]="alias", quiet:bool=False,
     #deprecated arguments
     custom_path:str=""):
         """
@@ -3826,10 +3841,14 @@ class Annotation():
         prefix: rename all genes as {prefix}{chromosome}g{number}{sep}{suffix}, numbered by position along
             each chromosome. Genes on organelles (see chromosome_compartment) use chrMT or chrCP as
             chromosome, numbered across all chromosomes of that organelle.
+        strip_gene_tag: True strips separated leading/trailing 'gene' tags ('gene-', 'gene_', 'gene:',
+            'gene.' / '-gene', '_gene', ':gene', '.gene'); explicit tag string(s) (e.g. ('gene-', 'gene:'))
+            strip only those tags.
         keep_subfeature_numbers: reuse the trailing number of current transcript, CDS, exon and
-            UTR ids. Exons, UTRs and CDSs only take a number written after their type
-            ('AT4G00005:exon:1', 'g1_u002', 't1_CDS1'), so e.g. the accession version in
-            'cds-NP_065184.2' is not read as one. Numbers are only kept when every feature of the
+            UTR ids. Transcripts only take a separated number ('.1', '.t01', '_t2', '-T1', '-mRNA-1'),
+            and exons, UTRs and CDSs only take a number written after their type ('AT4G00005:exon:1',
+            'g1_u002', 't1_CDS1'), so locus/accession digits ('GSVIVG00029992001', 'LOC100240772',
+            'cds-NP_065184.2') are not read as one. Numbers are only kept when every feature of the
             group (transcripts or exons/UTRs of a gene) has one and no number is shared by
             different features; otherwise the group is numbered sequentially.
         cds_segment_ids: give each CDS row its own id (<CDS id>_<n>) instead of the CDS id.
@@ -3892,7 +3911,7 @@ class Annotation():
 
         progress_bar = start_progress_bar(total=len(self.all_gene_ids), description=f"Renaming {self.id} gene ids", colour="38;2;156;42;42", quiet=quiet)
 
-        correspondences_d = {}
+        correspondences_rows: list[tuple[str, str]] = []
 
         # Organelle genes are labelled chrMT/chrCP instead of their chromosome name; chromosomes sharing
         # a label (e.g. several mitochondrial contigs) continue its gene numbering
@@ -3927,7 +3946,7 @@ class Annotation():
                     unique_id = f"{new_id}_{n}"
                     used_gene_ids.add(unique_id)
                     g.id = unique_id
-                    g.renamed = (g.id != g.original_id)
+                    g.renamed = (g.original_id is None or g.id != g.original_id)
                     g.update_numbering()
 
             if collisions:
@@ -3940,7 +3959,7 @@ class Annotation():
                 for g in genes.values():
                     if g.renamed:
                         changed_features.add("gene")
-                    correspondences_d[g.original_id] = g.id
+                    correspondences_rows.append((g.original_id if g.original_id is not None else "", g.id))
 
         for chrom, genes in self.chrs.items():
             for g in genes.values():
@@ -3961,10 +3980,10 @@ class Annotation():
                     
                 # Id formats only decide what is renamed when existing ids may be kept
                 if keep_existing_ids_if_derived_from_base_id and base_id_present and base_id_missing:
-                    warnings.warn(f"{self.id} annotation gene {g.original_id} has a mix of transcript id formats and renaming errors could occur!", category=UserWarning)
+                    warnings.warn(f"{self.id} annotation gene {g.original_id or g.id} has a mix of transcript id formats and renaming errors could occur!", category=UserWarning)
                 
                 if tmains > 1:
-                    raise ValueError(f"There should not be more than one main transcript for {g.original_id} in {self.id} annotation.")
+                    raise ValueError(f"There should not be more than one main transcript for {g.original_id or g.id} in {self.id} annotation.")
 
 
                 t_count = 1
@@ -4006,10 +4025,10 @@ class Annotation():
                                 base_id_missing = True
 
                     if keep_existing_ids_if_derived_from_base_id and base_id_present and base_id_missing:
-                        warnings.warn(f"{self.id} annotation transcript {t.original_id} has a mix of CDS id formats and renaming errors could occur!", category=UserWarning)
+                        warnings.warn(f"{self.id} annotation transcript {t.original_id or t.id} has a mix of CDS id formats and renaming errors could occur!", category=UserWarning)
 
                     if cmains > 1:
-                        raise ValueError(f"There shouldn't be more than one main CDS for transcript {t.original_id} in {self.id} annotation.")
+                        raise ValueError(f"There shouldn't be more than one main CDS for transcript {t.original_id or t.id} in {self.id} annotation.")
 
                     c_count = 1
                     for c in t.CDSs.values():
@@ -4053,7 +4072,7 @@ class Annotation():
                         m.parents = [t.id]
 
                     if keep_existing_ids_if_derived_from_base_id and base_id_present and base_id_missing:
-                        warnings.warn(f"{self.id} annotation transcript {t.original_id} has a mix of exon id formats and renaming errors could occur!", category=UserWarning)
+                        warnings.warn(f"{self.id} annotation transcript {t.original_id or t.id} has a mix of exon id formats and renaming errors could occur!", category=UserWarning)
 
 
                     base_id_present = False
@@ -4068,7 +4087,7 @@ class Annotation():
                                 base_id_missing = True
 
                     if keep_existing_ids_if_derived_from_base_id and base_id_present and base_id_missing:
-                        warnings.warn(f"{self.id} annotation transcript {t.original_id} has a mix of UTR id formats and renaming errors could occur!", category=UserWarning)
+                        warnings.warn(f"{self.id} annotation transcript {t.original_id or t.id} has a mix of UTR id formats and renaming errors could occur!", category=UserWarning)
 
 
                 if "exon" in features or prefix:
@@ -4110,7 +4129,7 @@ class Annotation():
 
                 with open(str(final_correspondences_path), "w", encoding="utf-8") as f_out:
                     f_out.write("old_gene_id\tnew_gene_id\n")
-                    for k, v in correspondences_d.items():
+                    for k, v in correspondences_rows:
                         f_out.write(f"{k}\t{v}\n")
 
             else:
@@ -4145,7 +4164,7 @@ class Annotation():
         secondary identifiers.
         """
         def move(f):
-            if f.names and f.id != f.original_id and f.original_id in f.names:
+            if f.names and f.original_id is not None and f.id != f.original_id and f.original_id in f.names:
                 f.names = [n for n in f.names if n != f.original_id] or None
                 if f.aliases is None:
                     f.aliases = []
@@ -4951,7 +4970,10 @@ class Annotation():
             for genes in self.chrs.values():
                 for g in genes.values():
                     if field == "id":
-                        keys = (g.original_id if id_type == "original" else g.id,)
+                        if id_type == "original":
+                            keys = (g.original_id,) if g.original_id is not None else ()
+                        else:
+                            keys = (g.id,)
                     else:
                         keys = (g.names if field == "name" else g.aliases) or ()
                     for k in keys:
@@ -4974,7 +4996,8 @@ class Annotation():
             for genes in self.chrs.values():
                 for g in genes.values():
                     for t in g.transcripts.values():
-                        by_original.setdefault(t.original_id, t)
+                        if t.original_id is not None:
+                            by_original.setdefault(t.original_id, t)
             return by_original.get
 
         def find(transcript_id):

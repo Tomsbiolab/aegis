@@ -132,7 +132,7 @@
       - `def _drop_atypical_features_of(self, removed_ids:set[str], quiet:bool=True) -> int:`
       - `def make_alternative_transcripts_into_genes(self, quiet:bool=False):`
       - `def rename_source(self, new_source:str="aegis", atypical:bool=True, orphaned:bool=True):`
-      - `def rename_ids(self, features:tuple[str,...]=("gene", "transcript", "CDS", "exon", "UTR"), keep_existing_ids_if_derived_from_base_id:bool=False, remove_point_suffix:bool=False, strip_gene_tag:bool=False, keep_subfeature_numbers:bool=False, cds_segment_ids:bool=False, prefix:str="", suffix:str="", spacer:int=100, sep:str="_", g_id_digits:int=5, t_id_digits:int=3, correspondences:bool=False, correspondences_output_dir:str | None = None, correspondences_extension=".tsv", correspondences_filename:str | None = None, correspondences_use_annot_dir:bool=False, correspondences_subfolder:bool=False, correspondences_subfolder_name:str="out_gffs", correspondences_filepath:str | None = None, old_id_names:Literal["alias", "keep"]="alias", quiet:bool=False,`
+      - `def rename_ids(self, features:tuple[str,...]=("gene", "transcript", "CDS", "exon", "UTR"), keep_existing_ids_if_derived_from_base_id:bool=False, remove_point_suffix:bool=False, strip_gene_tag:bool|str|tuple[str, ...]|list[str]=False, keep_subfeature_numbers:bool=False, cds_segment_ids:bool=False, prefix:str="", suffix:str="", spacer:int=100, sep:str="_", g_id_digits:int=5, t_id_digits:int=3, correspondences:bool=False, correspondences_output_dir:str | None = None, correspondences_extension=".tsv", correspondences_filename:str | None = None, correspondences_use_annot_dir:bool=False, correspondences_subfolder:bool=False, correspondences_subfolder_name:str="out_gffs", correspondences_filepath:str | None = None, old_id_names:Literal["alias", "keep"]="alias", quiet:bool=False,`
       - `def _relink_parents(self, ids_before:list):`
       - `def _move_stale_names_to_aliases(self):`
       - `def move(f):`
@@ -191,7 +191,7 @@
       - `def __str__(self):`
     - conf.py
     - equivalence.py
-      - `def pairwise_orthology(annot1_name:str, annot2_name: str, annot1_file: str, annot2_file: str, genome1: Genome, genome2: Genome, working_directory: Path, num_threads: int, types: str, evalue:float=0.00001, coverage:float=30, max_hsps:int=1, copies:bool=True, synteny:bool=False, skip_liftoff:bool=False, skip_lifton:bool=False, skip_mcscan:bool=False, skip_blasts:bool=False, pairwise_orthofinder:bool=False, skip_orthofinder:bool=False, strip_gene_tags:bool=False, quiet:bool=True):`
+      - `def pairwise_orthology(annot1_name:str, annot2_name: str, annot1_file: str, annot2_file: str, genome1: Genome, genome2: Genome, working_directory: Path, num_threads: int, types: str, evalue:float=0.00001, coverage:float=30, max_hsps:int=1, copies:bool=True, synteny:bool=False, skip_liftoff:bool=False, skip_lifton:bool=False, skip_mcscan:bool=False, skip_blasts:bool=False, pairwise_orthofinder:bool=False, skip_orthofinder:bool=False, strip_gene_tags:bool|str|tuple[str, ...]|list[str]=False, quiet:bool=True):`
       - `class Equivalence():`
       - `def __init__(self, id_, type_, target_annotation, species, score:str="", evalue:str|None=None, reliability:str="NA"):`
       - `def _rank(self):`
@@ -275,7 +275,7 @@
       - `class Gene(Feature):`
       - `def __init__(self, pseudogene:bool, transposable:bool, feature_id:str, ch:str, source:str, feature:str, strand:str, start:int, end:int, score:str, parents:list[str]=[], attributes:dict=`
       - `def update(self, quiet:bool=False):`
-      - `def rename(self, count:int, sep:str="_", digits:int=5, prefix:str="", suffix:str="", base_id_as_id:bool=False, remove_point_suffix:bool=False, chrom_label:str=""):`
+      - `def rename(self, count:int, sep:str="_", digits:int=5, prefix:str="", suffix:str="", base_id_as_id:bool|str|tuple[str, ...]|list[str]=False, remove_point_suffix:bool=False, chrom_label:str=""):`
       - `def sort_transcripts(self):`
       - `def homogenise_exon_scores(self):`
       - `def clear_UTRs(self):`
@@ -296,6 +296,7 @@
       - `def __str__(self):`
       - `def overlaps(self) -> dict[str, list[OverlapHit]]:`
       - `def synteny(self) -> GeneSynteny:`
+      - `def _strip_gene_tag(cls, gene_id: str, tags: bool | str | tuple[str, ...] | list[str] = True) -> str:`
       - `def base_id(self) -> str:`
       - `def alternative_transcript_rescue(self) -> list:`
     - genome.py
@@ -1195,6 +1196,7 @@
       - `def _ids(annot):`
       - `def test_unambiguous_numbers_are_kept(self, tmp_path):`
       - `def test_ambiguous_numbers_are_renumbered(self, tmp_path):`
+      - `def test_unseparated_transcript_digits_are_numbered_sequentially(self, tmp_path):`
       - `class TestAnnotationUTRIdentity:`
       - `def _utrs(self, tmp_path, utr_lines=""):`
       - `def test_read_UTRs_keep_their_ids_and_attributes(self, tmp_path):`
@@ -1310,6 +1312,12 @@
       - `class TestRenameIdsBugFixes:`
       - `def test_cds_segment_ids_without_cds_in_features_renames_segments(self, tmp_path):`
       - `def test_remove_point_suffix_and_strip_gene_tag_do_not_overwrite_colliding_genes(self, tmp_path):`
+      - `class TestOriginalIdSemantics:`
+      - `def test_synthetic_ids_have_none_original_id(self, tmp_path):`
+      - `def test_deduplicated_repeats_and_self_parented_keep_file_original_id(self, tmp_path):`
+      - `def test_cds_original_id_requires_all_segments_to_share_one(self, tmp_path):`
+      - `def test_gtf_subfeatures_have_none_original_id(self, tmp_path):`
+      - `def test_strip_gene_tag_explicit_and_separated_in_rename_ids(self, tmp_path):`
     - test_cli_extract.py
       - `def test_extract_cli_smoke(test_data_dir, tmp_path, feature_type, extra_args):`
       - `def test_extract_cli_validation_errors(test_data_dir, tmp_path):`
@@ -1583,10 +1591,9 @@
       - `def test_rename_exons_and_utrs_unstranded_starts_at_one(self, make_gene, make_transcript, make_exon, make_CDS):`
       - `def test_update_generated_exons_keeps_sibling_ids_and_survives_rename(self, make_gene, make_transcript, make_exon, make_CDS_segment):`
       - `class TestGeneObtainBaseId:`
-      - `def test_base_id_strips_gene_prefix(self, make_gene):`
-      - `def test_base_id_with_gene_suffix(self, make_gene):`
-      - `def test_base_id_no_gene_in_name(self, make_gene):`
+      - `def test_base_id_only_strips_separated_gene_tag(self, make_gene, gene_id, expected):`
       - `def test_base_id_original_flag(self, make_gene):`
+      - `def test_rename_strip_gene_tag_modes(self, make_gene):`
       - `class TestGeneSortTranscripts:`
       - `def test_sort_by_start(self, make_gene, make_transcript):`
       - `class TestGeneClearUTRs:`
@@ -2335,6 +2342,7 @@
       - `class TestTranscriptRename:`
       - `def test_rename_basic(self, make_transcript):`
       - `def test_rename_custom_sep_digits(self, make_transcript):`
+      - `def test_id_number_requires_separator(self, make_transcript, transcript_id, expected):`
       - `class TestTranscriptAlmostEqual:`
       - `def test_same_transcript_no_exons(self, make_transcript):`
       - `def test_same_exons(self, make_transcript, make_exon):`

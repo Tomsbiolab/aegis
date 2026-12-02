@@ -19,8 +19,12 @@ class Gene(Feature):
     _overlaps:dict[str, list[OverlapHit]]|None
     _synteny: GeneSynteny | None
     
-    def __init__(self, pseudogene:bool, transposable:bool, feature_id:str, ch:str, source:str, feature:str, strand:str, start:int, end:int, score:str, parents:list[str]=[], attributes:dict={}):
-        super().__init__(feature_id, ch, source, feature, strand, start, end, score, parents, attributes)
+    _GENE_TAG_PREFIXES = ("gene-", "gene_", "gene:", "gene.")
+    _GENE_TAG_SUFFIXES = ("-gene", "_gene", ":gene", ".gene")
+    _GENE_TAG_SEPARATORS = "_,.-/:;"
+
+    def __init__(self, pseudogene:bool, transposable:bool, feature_id:str, ch:str, source:str, feature:str, strand:str, start:int, end:int, score:str, parents:list[str]=[], attributes:dict={}, original_id:str|None=Feature._UNSET):
+        super().__init__(feature_id, ch, source, feature, strand, start, end, score, parents, attributes, original_id=original_id)
         self.pseudogene = pseudogene
         self.transposable = transposable
         # transcripts will be added as {"transcript_id" : transcript_object}
@@ -33,7 +37,7 @@ class Gene(Feature):
         self.renamed_exons = False
         self.renamed_utrs = False
 
-        self.original_base_id = self.base_id
+        self.original_base_id = self._strip_gene_tag(self.original_id, True) if self.original_id is not None else self.base_id
 
         self._synteny = None
 
@@ -95,23 +99,24 @@ class Gene(Feature):
         if generated_exons:
             self.name_new_exons(generated_exons)
 
-    def rename(self, count:int, sep:str="_", digits:int=5, prefix:str="", suffix:str="", base_id_as_id:bool=False, remove_point_suffix:bool=False, chrom_label:str=""):
+    def rename(self, count:int, sep:str="_", digits:int=5, prefix:str="", suffix:str="", base_id_as_id:bool|str|tuple[str, ...]|list[str]=False, remove_point_suffix:bool=False, chrom_label:str=""):
         """
         With a prefix, the id becomes {prefix}{chrom_label}g{count}{sep}{suffix}; chrom_label defaults
         to the chromosome name (Annotation.rename_ids passes chrMT/chrCP for organelles).
+        base_id_as_id: True strips separated leading/trailing 'gene' tags ('gene-', 'gene_', 'gene:',
+        'gene.' / '-gene', '_gene', ':gene', '.gene'); explicit tag string(s) (e.g. ('gene-', 'gene:'))
+        strip only those tags.
         """
+        old_id = self.id
 
         if remove_point_suffix:
             if "." in self.id:
                 self.id = self.id.split(".")[0]
-                if self.original_id != self.id:
-                    self.renamed = True
 
         if base_id_as_id:
-            if self.base_id != self.id:
-                self.id = self.base_id
-                if self.original_id != self.id:
-                    self.renamed = True
+            stripped = self._strip_gene_tag(self.id, base_id_as_id)
+            if stripped != self.id:
+                self.id = stripped
 
         if prefix:
 
@@ -119,11 +124,10 @@ class Gene(Feature):
                 suffix = f"{sep}{suffix}"
 
             self.id = f"{prefix}{chrom_label or self.ch}g{count:0{digits}d}{suffix}"
-    
-            if self.original_id != self.id:
+
+        if self.id != old_id:
+            if self.original_id is None or self.original_id != self.id:
                 self.renamed = True
-            
-        if self.renamed:
             self.update_numbering()
 
     def sort_transcripts(self):
@@ -627,17 +631,56 @@ class Gene(Feature):
             self._synteny = GeneSynteny()
         return self._synteny
 
+    @classmethod
+    def _strip_gene_tag(cls, gene_id: str, tags: bool | str | tuple[str, ...] | list[str] = True) -> str:
+        """
+        Removes a leading or trailing gene tag from gene_id, leaving gene_id untouched if stripping
+        would leave an empty string.
+        With tags=True, only strips 'gene' when separated by '-', '_', ':' or '.' (e.g. 'gene-LOC100'
+        -> 'LOC100', 'foo_gene' -> 'foo', while 'gene10021-v1.0-hybrid' stays intact).
+        With explicit tag string(s) (e.g. ('gene-', 'gene:') or ('gene',)), strips only matching tags:
+        a tag ending with a separator matches as a prefix, one starting with a separator matches as a
+        suffix, and a bare tag matches either end (also trimming any adjacent separator).
+        """
+        if not tags:
+            return gene_id
+
+        if tags is True:
+            for suffix in cls._GENE_TAG_SUFFIXES:
+                if gene_id.endswith(suffix) and len(gene_id) > len(suffix):
+                    return gene_id[:-len(suffix)]
+            for prefix in cls._GENE_TAG_PREFIXES:
+                if gene_id.startswith(prefix) and len(gene_id) > len(prefix):
+                    return gene_id[len(prefix):]
+            return gene_id
+
+        tag_list = (tags,) if isinstance(tags, str) else tuple(tags)
+        seps = cls._GENE_TAG_SEPARATORS
+        for tag in tag_list:
+            if not tag:
+                continue
+            starts_sep = tag[0] in seps
+            ends_sep = tag[-1] in seps
+            if starts_sep and not ends_sep:
+                if gene_id.endswith(tag) and len(gene_id) > len(tag):
+                    return gene_id[:-len(tag)]
+            elif ends_sep and not starts_sep:
+                if gene_id.startswith(tag) and len(gene_id) > len(tag):
+                    return gene_id[len(tag):]
+            else:
+                if gene_id.endswith(tag):
+                    candidate = gene_id[:-len(tag)].rstrip(seps)
+                    if candidate:
+                        return candidate
+                if gene_id.startswith(tag):
+                    candidate = gene_id[len(tag):].lstrip(seps)
+                    if candidate:
+                        return candidate
+        return gene_id
+
     @property
     def base_id(self) -> str:
-
-        base = self.id
-        
-        if base.endswith("gene"):
-            base = base[:-4]
-        elif base.startswith("gene"):
-            base = base[4:]
-
-        return base.strip("_,.-/:;")
+        return self._strip_gene_tag(self.id, True)
 
     @property
     def alternative_transcript_rescue(self) -> list:

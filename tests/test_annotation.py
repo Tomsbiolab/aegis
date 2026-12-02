@@ -3912,6 +3912,33 @@ class TestAnnotationRenameKeepNumbers:
         annot.rename_ids(features=("transcript", "exon"), keep_subfeature_numbers=True, quiet=True)
         assert self._ids(annot) == [("g1_t001", ["g1_e001"]), ("g1_t002", ["g1_e002"])]
 
+    def test_unseparated_transcript_digits_are_numbered_sequentially(self, tmp_path):
+        # 8x ('GSVIVG00029992001') and 12XNCBI ('LOC100240772') trailing digits are locus numbers, not isoform numbers
+        gff = tmp_path / "unsep.gff3"
+        gff.write_text(
+            "##gff-version 3\n"
+            "chr1\ttest\tgene\t1\t100\t.\t+\t.\tID=GSVIVG00029992001\n"
+            "chr1\ttest\tmRNA\t1\t100\t.\t+\t.\tID=GSVIVG00029992001_t;Parent=GSVIVG00029992001\n"
+            "chr1\ttest\texon\t1\t100\t.\t+\t.\tID=e1;Parent=GSVIVG00029992001_t\n"
+            "chr1\ttest\tgene\t200\t300\t.\t+\t.\tID=GSVIVG00029992002\n"
+            "chr1\ttest\tmRNA\t200\t300\t.\t+\t.\tID=GSVIVT00029992002;Parent=GSVIVG00029992002\n"
+            "chr1\ttest\texon\t200\t300\t.\t+\t.\tID=e2;Parent=GSVIVT00029992002\n"
+            "chr1\ttest\tgene\t400\t500\t.\t+\t.\tID=gene-LOC100240772\n"
+            "chr1\ttest\tmRNA\t400\t500\t.\t+\t.\tID=LOC100240772;Parent=gene-LOC100240772\n"
+            "chr1\ttest\texon\t400\t500\t.\t+\t.\tID=e3;Parent=LOC100240772\n"
+            "chr1\ttest\tgene\t600\t700\t.\t+\t.\tID=G4\n"
+            "chr1\ttest\tmRNA\t600\t650\t.\t+\t.\tID=G4.t03;Parent=G4\n"
+            "chr1\ttest\texon\t600\t650\t.\t+\t.\tID=G4:exon:1;Parent=G4.t03\n"
+            "chr1\ttest\tmRNA\t600\t700\t.\t+\t.\tID=G4-T5;Parent=G4\n"
+            "chr1\ttest\texon\t600\t700\t.\t+\t.\tID=G4:exon:2;Parent=G4-T5\n"
+        )
+        annot = Annotation(str(gff), quiet=True)
+        annot.rename_ids(features=("gene", "transcript"), strip_gene_tag=True, keep_subfeature_numbers=True, quiet=True)
+        assert list(annot.chrs["chr1"]["GSVIVG00029992001"].transcripts) == ["GSVIVG00029992001_t001"]
+        assert list(annot.chrs["chr1"]["GSVIVG00029992002"].transcripts) == ["GSVIVG00029992002_t001"]
+        assert list(annot.chrs["chr1"]["LOC100240772"].transcripts) == ["LOC100240772_t001"]
+        assert sorted(annot.chrs["chr1"]["G4"].transcripts) == ["G4_t003", "G4_t005"]
+
 
 class TestAnnotationUTRIdentity:
     # Two exons (1..10, 20..40) and a CDS 25..34: UTRs 1..10 and 20..24 (5') and 35..40 (3')
@@ -5092,3 +5119,213 @@ class TestRenameIdsBugFixes:
             for g in genes.values():
                 for t in g.transcripts.values():
                     assert t.parents == [g.id]
+
+
+class TestOriginalIdSemantics:
+    """Synthetic IDs must not be reported as original_id; deduplicated repeats keep the file's ID; multi-ID CDSs get original_id=None."""
+
+    def test_synthetic_ids_have_none_original_id(self, tmp_path):
+        gff = tmp_path / "synthetic.gff3"
+        gff.write_text(
+            "##gff-version 3\n"
+            # 1. Missing ID on exon and CDS -> {parent}_{type}_{start}_{end}
+            "chr1\tt\tgene\t1\t100\t.\t+\t.\tID=g_noid_sub\n"
+            "chr1\tt\tmRNA\t1\t100\t.\t+\t.\tID=t_noid_sub;Parent=g_noid_sub\n"
+            "chr1\tt\texon\t1\t100\t.\t+\t.\tParent=t_noid_sub\n"
+            "chr1\tt\tCDS\t10\t90\t.\t+\t0\tParent=t_noid_sub\n"
+            # 2. Missing ID on gene line -> {type}_{ch}_{start}_{end}
+            "chr1\tt\tgene\t200\t300\t.\t+\t.\tName=nameless_gene\n"
+            # 3. Parentless transcript -> inferred {t}_gene
+            "chr1\tt\tmRNA\t400\t500\t.\t+\t.\tID=t_orphan\n"
+            "chr1\tt\texon\t400\t500\t.\t+\t.\tID=e_orphan;Parent=t_orphan\n"
+            # 4. Parentless CDS -> inferred _gene and _transcript, generated exon ('temp')
+            "chr1\tt\tCDS\t600\t700\t.\t+\t0\tID=cds_orphan\n"
+            # 5. Pseudogene with direct exon -> inferred pseudo_t_...
+            "chr1\tt\tpseudogene\t800\t900\t.\t+\t.\tID=gene-PG1\n"
+            "chr1\tt\texon\t800\t900\t.\t+\t.\tID=e_pg1;Parent=gene-PG1\n"
+            # 6. Childless gene with direct exon -> inferred {gene}_t1
+            "chr1\tt\tgene\t1000\t1100\t.\t+\t.\tID=g_direct\n"
+            "chr1\tt\texon\t1000\t1100\t.\t+\t.\tID=e_direct;Parent=g_direct\n"
+            # 7. Subfeature linked via locus_tag -> inferred gene and {gene}_t1 transcript
+            "chr1\tt\texon\t1200\t1300\t.\t+\t.\tlocus_tag=LOC_LINK\n"
+            # 8. CDS segment beyond an intron past last exon -> _new_exon_1
+            "chr1\tt\tgene\t1400\t1600\t.\t+\t.\tID=g_newex\n"
+            "chr1\tt\tmRNA\t1400\t1600\t.\t+\t.\tID=t_newex;Parent=g_newex\n"
+            "chr1\tt\texon\t1400\t1450\t.\t+\t.\tID=e_newex1;Parent=t_newex\n"
+            "chr1\tt\tCDS\t1400\t1450\t.\t+\t0\tID=c_newex;Parent=t_newex\n"
+            "chr1\tt\tCDS\t1550\t1600\t.\t+\t0\tID=c_newex;Parent=t_newex\n"
+            # 9. Transcript without exons -> generated exons from CDS ('temp')
+            "chr1\tt\tgene\t1700\t1800\t.\t+\t.\tID=g_genex\n"
+            "chr1\tt\tmRNA\t1700\t1800\t.\t+\t.\tID=t_genex;Parent=g_genex\n"
+            "chr1\tt\tCDS\t1700\t1800\t.\t+\t0\tID=c_genex;Parent=t_genex\n"
+        )
+        annot = Annotation(str(gff), quiet=True)
+        genes = annot.chrs["chr1"]
+
+        # 1. Nameless subfeatures and derived UTRs
+        t1 = genes["g_noid_sub"].transcripts["t_noid_sub"]
+        assert genes["g_noid_sub"].original_id == "g_noid_sub"
+        assert t1.original_id == "t_noid_sub"
+        assert t1.exons[0].original_id is None
+        cds1 = next(iter(t1.CDSs.values()))
+        assert cds1.original_id is None
+        assert cds1.CDS_segments[0].original_id is None
+        assert all(u.original_id is None for u in cds1.UTRs)
+
+        # 2. Nameless gene
+        assert genes["gene_chr1_200_300"].original_id is None
+        assert genes["gene_chr1_200_300"].non_id_names() == ["nameless_gene"]
+
+        # 3. Parentless transcript -> inferred gene has None, transcript keeps its file ID
+        assert genes["t_orphan_gene"].original_id is None
+        assert genes["t_orphan_gene"].transcripts["t_orphan"].original_id == "t_orphan"
+        assert genes["t_orphan_gene"].transcripts["t_orphan"].exons[0].original_id == "e_orphan"
+
+        # 4. Parentless CDS -> inferred gene/transcript and generated exon have None; CDS keeps file ID
+        assert genes["cds_orphan_gene"].original_id is None
+        t4 = genes["cds_orphan_gene"].transcripts["cds_orphan_transcript"]
+        assert t4.original_id is None
+        assert t4.exons[0].original_id is None
+        assert next(iter(t4.CDSs.values())).original_id == "cds_orphan"
+
+        # 5. Pseudotranscript
+        t5 = genes["gene-PG1"].transcripts["pseudo_t_PG1"]
+        assert genes["gene-PG1"].original_id == "gene-PG1"
+        assert t5.original_id is None
+        assert t5.exons[0].original_id == "e_pg1"
+
+        # 6. Auto-created transcript for direct subfeature
+        t6 = genes["g_direct"].transcripts["g_direct_t1"]
+        assert t6.original_id is None
+        assert t6.exons[0].original_id == "e_direct"
+
+        # 7. Linked by shared attribute (locus_tag)
+        g7 = genes["LOC_LINK"]
+        assert g7.original_id is None
+        t7 = next(iter(g7.transcripts.values()))
+        assert t7.original_id is None
+        assert t7.exons[0].original_id is None
+
+        # 8. _new_exon_1 added by coordinate_polishing='contain'
+        t8 = genes["g_newex"].transcripts["t_newex"]
+        assert [e.original_id for e in t8.exons] == ["e_newex1", None]
+
+        # 9. Generated exon from CDS ('temp')
+        t9 = genes["g_genex"].transcripts["t_genex"]
+        assert t9.exons[0].original_id is None
+
+    def test_deduplicated_repeats_and_self_parented_keep_file_original_id(self, tmp_path):
+        gff = tmp_path / "repeats.gff3"
+        gff.write_text(
+            "##gff-version 3\n"
+            "chr1\tt\tgene\t1\t100\t.\t+\t.\tID=X\n"
+            "chr1\tt\tmRNA\t1\t100\t.\t+\t.\tID=tx;Parent=X\n"
+            "chr1\tt\texon\t1\t100\t.\t+\t.\tID=e1;Parent=tx\n"
+            "chr1\tt\tgene\t200\t300\t.\t+\t.\tID=X\n"
+            "chr1\tt\tmRNA\t200\t300\t.\t+\t.\tID=tx;Parent=X\n"
+            "chr1\tt\texon\t200\t300\t.\t+\t.\tID=e2;Parent=tx\n"
+            "chr1\tt\tgene\t400\t500\t.\t+\t.\tID=G_SELF\n"
+            "chr1\tt\tmRNA\t400\t500\t.\t+\t.\tID=G_SELF;Parent=G_SELF\n"
+            "chr1\tt\texon\t400\t500\t.\t+\t.\tID=e3;Parent=G_SELF\n"
+        )
+        annot = Annotation(str(gff), quiet=True)
+        genes = annot.chrs["chr1"]
+
+        assert genes["X"].original_id == "X"
+        assert genes["X_1"].original_id == "X"
+        assert genes["X"].transcripts["tx"].original_id == "tx"
+        assert genes["X_1"].transcripts["tx_1"].original_id == "tx"
+        assert genes["G_SELF"].transcripts["G_SELF_t1"].original_id == "G_SELF"
+
+        # Correspondences output must preserve both deduplicated genes with original_id='X'
+        corr_path = tmp_path / "corr.tsv"
+        annot.rename_ids(prefix="P", correspondences=True, correspondences_filepath=str(corr_path), quiet=True)
+        rows = [line.split("\t") for line in corr_path.read_text().splitlines()[1:]]
+        assert [old for old, _ in rows] == ["X", "X", "G_SELF"]
+
+    def test_cds_original_id_requires_all_segments_to_share_one(self, tmp_path):
+        gff = tmp_path / "cds_ids.gff3"
+        gff.write_text(
+            "##gff-version 3\n"
+            # Shared CDS ID across segments (NCBI/GFF3 style)
+            "chr1\tt\tgene\t1\t200\t.\t+\t.\tID=g_shared\n"
+            "chr1\tt\tmRNA\t1\t200\t.\t+\t.\tID=t_shared;Parent=g_shared\n"
+            "chr1\tt\texon\t1\t80\t.\t+\t.\tID=es1;Parent=t_shared\n"
+            "chr1\tt\texon\t120\t200\t.\t+\t.\tID=es2;Parent=t_shared\n"
+            "chr1\tt\tCDS\t10\t80\t.\t+\t0\tID=cds-XP_001;Parent=t_shared\n"
+            "chr1\tt\tCDS\t120\t190\t.\t+\t1\tID=cds-XP_001;Parent=t_shared\n"
+            # Distinct CDS ID per row (Araport11 / persica style, + strand)
+            "chr1\tt\tgene\t300\t500\t.\t+\t.\tID=g_distinct_p\n"
+            "chr1\tt\tmRNA\t300\t500\t.\t+\t.\tID=t_distinct_p;Parent=g_distinct_p\n"
+            "chr1\tt\texon\t300\t380\t.\t+\t.\tID=ep1;Parent=t_distinct_p\n"
+            "chr1\tt\texon\t420\t500\t.\t+\t.\tID=ep2;Parent=t_distinct_p\n"
+            "chr1\tt\tCDS\t310\t380\t.\t+\t0\tID=AT1G:CDS:1;Parent=t_distinct_p\n"
+            "chr1\tt\tCDS\t420\t490\t.\t+\t1\tID=AT1G:CDS:2;Parent=t_distinct_p\n"
+            # Distinct CDS ID per row (- strand)
+            "chr1\tt\tgene\t600\t800\t.\t-\t.\tID=g_distinct_m\n"
+            "chr1\tt\tmRNA\t600\t800\t.\t-\t.\tID=t_distinct_m;Parent=g_distinct_m\n"
+            "chr1\tt\texon\t600\t680\t.\t-\t.\tID=em1;Parent=t_distinct_m\n"
+            "chr1\tt\texon\t720\t800\t.\t-\t.\tID=em2;Parent=t_distinct_m\n"
+            "chr1\tt\tCDS\t610\t680\t.\t-\t0\tID=Ppe:CDS:2;Parent=t_distinct_m\n"
+            "chr1\tt\tCDS\t720\t790\t.\t-\t0\tID=Ppe:CDS:1;Parent=t_distinct_m\n"
+        )
+        annot = Annotation(str(gff), quiet=True)
+        genes = annot.chrs["chr1"]
+
+        c_shared = next(iter(genes["g_shared"].transcripts["t_shared"].CDSs.values()))
+        assert c_shared.original_id == "cds-XP_001"
+        assert [cs.original_id for cs in c_shared.CDS_segments] == ["cds-XP_001", "cds-XP_001"]
+
+        c_p = next(iter(genes["g_distinct_p"].transcripts["t_distinct_p"].CDSs.values()))
+        assert c_p.original_id is None
+        assert [cs.original_id for cs in c_p.CDS_segments] == ["AT1G:CDS:1", "AT1G:CDS:2"]
+
+        c_m = next(iter(genes["g_distinct_m"].transcripts["t_distinct_m"].CDSs.values()))
+        assert c_m.original_id is None
+        assert [cs.original_id for cs in c_m.CDS_segments] == ["Ppe:CDS:2", "Ppe:CDS:1"]
+
+    def test_gtf_subfeatures_have_none_original_id(self, tmp_path):
+        gtf = tmp_path / "sample.gtf"
+        gtf.write_text(
+            'chr1\tsrc\texon\t1\t100\t.\t+\t.\tgene_id "G1"; transcript_id "T1";\n'
+            'chr1\tsrc\tCDS\t10\t90\t.\t+\t0\tgene_id "G1"; transcript_id "T1";\n'
+        )
+        annot = Annotation(str(gtf), quiet=True)
+        g = annot.chrs["chr1"]["G1"]
+        t = g.transcripts["T1"]
+        c = next(iter(t.CDSs.values()))
+        assert g.original_id == "G1"
+        assert t.original_id == "T1"
+        assert t.exons[0].original_id is None
+        assert c.original_id is None
+        assert c.CDS_segments[0].original_id is None
+
+    def test_strip_gene_tag_explicit_and_separated_in_rename_ids(self, tmp_path):
+        gff = tmp_path / "tags.gff3"
+        gff.write_text(
+            "##gff-version 3\n"
+            "chr1\tt\tgene\t1\t100\t.\t+\t.\tID=gene-LOC1\n"
+            "chr1\tt\tmRNA\t1\t100\t.\t+\t.\tID=t1;Parent=gene-LOC1\n"
+            "chr1\tt\texon\t1\t100\t.\t+\t.\tID=e1;Parent=t1\n"
+            "chr1\tt\tgene\t200\t300\t.\t+\t.\tID=gene10021-v1.0-hybrid\n"
+            "chr1\tt\tmRNA\t200\t300\t.\t+\t.\tID=t2;Parent=gene10021-v1.0-hybrid\n"
+            "chr1\tt\texon\t200\t300\t.\t+\t.\tID=e2;Parent=t2\n"
+            "chr1\tt\tgene\t400\t500\t.\t+\t.\tID=LOC3_gene\n"
+            "chr1\tt\tmRNA\t400\t500\t.\t+\t.\tID=t3;Parent=LOC3_gene\n"
+            "chr1\tt\texon\t400\t500\t.\t+\t.\tID=e3;Parent=t3\n"
+        )
+        # strip_gene_tag=True: only separated tags stripped
+        a1 = Annotation(str(gff), quiet=True)
+        a1.rename_ids(features=("gene", "transcript"), strip_gene_tag=True, quiet=True)
+        assert set(a1.chrs["chr1"].keys()) == {"LOC1", "gene10021-v1.0-hybrid", "LOC3"}
+        assert list(a1.chrs["chr1"]["gene10021-v1.0-hybrid"].transcripts) == ["gene10021-v1.0-hybrid_t001"]
+
+        # Explicit tags ('gene-', 'gene:'): leaves LOC3_gene and gene10021-v1.0-hybrid intact
+        a2 = Annotation(str(gff), quiet=True)
+        a2.rename_ids(features=("gene",), strip_gene_tag=("gene-", "gene:"), quiet=True)
+        assert set(a2.chrs["chr1"].keys()) == {"LOC1", "gene10021-v1.0-hybrid", "LOC3_gene"}
+
+        # Explicit bare tag ('gene',): legacy compatibility strips gene10021-v1.0-hybrid too
+        a3 = Annotation(str(gff), quiet=True)
+        a3.rename_ids(features=("gene",), strip_gene_tag=("gene",), quiet=True)
+        assert set(a3.chrs["chr1"].keys()) == {"LOC1", "10021-v1.0-hybrid", "LOC3"}

@@ -82,6 +82,29 @@ class TestTranscriptRename:
         t.rename(base_id="VIT01g001", count=2, sep=".", digits=2)
         assert "VIT01g001" in t.id
 
+    @pytest.mark.parametrize("transcript_id, expected", [
+        ("AT1G01010.1", 1),
+        ("AT1G01010.2", 2),
+        ("Solyc01g005000.2.1", 1),
+        ("Vitvi01g00001.t03", 3),
+        ("Vitvi01g00001_t2", 2),
+        ("Vitvi01g00001-T1", 1),
+        ("maker-chr1-mRNA-4", 4),
+        ("g1:mRNA:2", 2),
+        ("g1_transcript_5", 5),
+        ("t1", 1),
+        ("mRNA02", 2),
+        # Unseparated locus/accession digits must not be read as transcript numbers
+        ("GSVIVG00029992001", None),
+        ("GSVIVT00029992001", None),
+        ("LOC100240772", None),
+        ("VIT_201s0011g00010", None),
+        ("AT1G01010", None),
+        ("rna-XM_002263456", None),
+    ])
+    def test_id_number_requires_separator(self, make_transcript, transcript_id, expected):
+        assert make_transcript(feature_id=transcript_id).id_number == expected
+
 
 # ============================================================
 # almost_equal
@@ -542,7 +565,7 @@ class TestTranscriptExonSorting:
         # Kept in coordinate order, numbered from the 5' end (rightmost on the minus strand)
         assert [(i.start, i.end) for i in t.introns] == [(2001, 2999), (4001, 4999)]
         assert [i.id for i in t.introns] == ["T1_intron_2", "T1_intron_1"]
-        assert all(i.original_id == i.id for i in t.introns)
+        assert all(i.original_id is None for i in t.introns)
 
     def test_generate_introns_numbering_matches_exons(self, make_transcript, make_exon):
         for strand in ("+", "-"):

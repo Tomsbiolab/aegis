@@ -1,4 +1,5 @@
 from __future__ import annotations
+import re
 import warnings
 from typing import Literal
 
@@ -16,6 +17,11 @@ class Transcript(Feature):
         'promoter', 'introns', 'collapsed_exons', 'collapsed_CDS_segments', 'generated_exons'
     )
 
+    # Require a separator before the transcript marker or a dotted isoform suffix (e.g. '.1', '.t01',
+    # '_t2', '-T1', '-mRNA-1', 't1'), so locus/accession digits ('GSVIVG00029992001', 'LOC100240772')
+    # are not mistaken for transcript numbers under keep_subfeature_numbers
+    _ID_NUMBER_RE = re.compile(r'(?:[:_.\-](?:m?rna|transcript|t)[:_.\-]?|\.|^(?:m?rna|transcript|t)[:_.\-]?)(\d+)$', re.IGNORECASE)
+
     CDSs: dict[str, CDS]
     exons: list[Exon]
     introns: list[Intron]| None
@@ -25,8 +31,8 @@ class Transcript(Feature):
     read_UTRs_CDS: tuple[int, int]|None
     promoter: Promoter | None
 
-    def __init__(self, feature_id:str, ch:str, source:str, feature:str, strand:str, start:int, end:int, score:str, parents:list[str]=[], attributes:dict={}):
-        super().__init__(feature_id, ch, source, feature, strand, start, end, score, parents, attributes)
+    def __init__(self, feature_id:str, ch:str, source:str, feature:str, strand:str, start:int, end:int, score:str, parents:list[str]=[], attributes:dict={}, original_id:str|None=Feature._UNSET):
+        super().__init__(feature_id, ch, source, feature, strand, start, end, score, parents, attributes, original_id=original_id)
         self.exons = []
         self.CDSs = {}
         self.temp_CDSs = []
@@ -206,7 +212,7 @@ class Transcript(Feature):
                         merged.append(group[0])
                         continue
                     rep = group[0] if self.strand != "-" else max(group, key=lambda e: e.end)
-                    exon = Exon(rep.id, rep.ch, rep.source, rep.feature, rep.strand, group[0].start, max(e.end for e in group), rep.score, [self.id])
+                    exon = Exon(rep.id, rep.ch, rep.source, rep.feature, rep.strand, group[0].start, max(e.end for e in group), rep.score, [self.id], original_id=rep.original_id)
                     exon._genome_context = self._genome_context
                     if rep.misc_attributes:
                         exon.misc_attributes = rep.misc_attributes[:]
@@ -270,7 +276,9 @@ class Transcript(Feature):
                     for group in groups:
                         # A merged row starts where its 5'-most row starts, so it takes that row's phase
                         rep = group[0] if cds.strand != "-" else max(group, key=lambda s: s.end)
-                        merged_seg = Feature(cds.id, rep.ch, rep.source, "CDS", rep.strand, group[0].start, max(s.end for s in group), rep.score, parents, phase=rep.phase)
+                        group_orig_ids = {s.original_id for s in group}
+                        seg_orig_id = next(iter(group_orig_ids)) if len(group_orig_ids) == 1 else None
+                        merged_seg = Feature(cds.id, rep.ch, rep.source, "CDS", rep.strand, group[0].start, max(s.end for s in group), rep.score, parents, phase=rep.phase, original_id=seg_orig_id)
                         merged_seg._genome_context = self._genome_context
                         merged.append(merged_seg)
                         if rep.misc_attributes:
@@ -414,7 +422,7 @@ class Transcript(Feature):
 
         cds_id = f"{self.id}_CDS1"
         for e in self.exons:
-            seg = Feature(feature_id=cds_id, ch=self.ch, source=self.source, feature="CDS", strand=self.strand, start=e.start, end=e.end, score=self.score, parents=[self.id])
+            seg = Feature(feature_id=cds_id, ch=self.ch, source=self.source, feature="CDS", strand=self.strand, start=e.start, end=e.end, score=self.score, parents=[self.id], original_id=None)
             seg._genome_context = self._genome_context
             self.temp_CDSs.append(seg)
 
@@ -581,7 +589,7 @@ class Transcript(Feature):
                 phase = (size + neighbour.phase) % 3
             else:
                 phase = (3 - (neighbour.size - neighbour.phase) % 3) % 3
-        seg = Feature(neighbour.id, neighbour.ch, neighbour.source, neighbour.feature, neighbour.strand, start, end, neighbour.score, neighbour.parents[:], phase=phase)
+        seg = Feature(neighbour.id, neighbour.ch, neighbour.source, neighbour.feature, neighbour.strand, start, end, neighbour.score, neighbour.parents[:], phase=phase, original_id=neighbour.original_id)
         seg._genome_context = self._genome_context
         if neighbour.misc_attributes:
             seg.misc_attributes = neighbour.misc_attributes[:]
@@ -652,6 +660,9 @@ class Transcript(Feature):
             else:
                 temp_id = self.temp_CDSs[-1].id
 
+            seg_orig_ids = {cs.original_id for cs in self.temp_CDSs}
+            cds_original_id = next(iter(seg_orig_ids)) if len(seg_orig_ids) == 1 else None
+
             cds_obj = CDS(
                 self.temp_CDSs, temp_id,
                 self.temp_CDSs[0].ch,
@@ -661,7 +672,8 @@ class Transcript(Feature):
                 self.temp_CDSs[0].start,
                 self.temp_CDSs[-1].end,
                 self.temp_CDSs[0].score,
-                parents
+                parents,
+                original_id=cds_original_id,
             )
             cds_obj._genome_context = self._genome_context
             if self._genome_context is not None:
@@ -745,19 +757,19 @@ class Transcript(Feature):
                 if exon.end < c.start:
                     c.UTRs.append(UTR("", exon.ch, exon.source, "UTR",
                                       exon.strand, exon.start, exon.end,
-                                      exon.score, parents))
+                                      exon.score, parents, original_id=None))
                 elif exon.start < c.start:
                     c.UTRs.append(UTR("", exon.ch, exon.source, "UTR",
                                       exon.strand, exon.start, c.start-1,
-                                      exon.score, parents))
+                                      exon.score, parents, original_id=None))
                 if exon.start > c.end:
                     c.UTRs.append(UTR("", exon.ch, exon.source, "UTR",
                                       exon.strand, exon.start, exon.end,
-                                      exon.score, parents))
+                                      exon.score, parents, original_id=None))
                 elif exon.end > c.end:
                     c.UTRs.append(UTR("", exon.ch, exon.source, "UTR",
                                       exon.strand, c.end+1, exon.end,
-                                      exon.score, parents))
+                                      exon.score, parents, original_id=None))
             c.UTRs = sorted(previous.pop((u.start, u.end), u) for u in c.UTRs)
             # New UTRs are numbered in transcript order, skipping the ids of kept ones
             used_ids = {u.id for u in c.UTRs if u.id}
@@ -816,14 +828,14 @@ class Transcript(Feature):
         parents = [self.id]
         # Exons reconstructed from CDS/UTRs
         if temp_fts != []:
-            self.exons = [ Exon("temp", ft.ch, ft.source, "exon", ft.strand, ft.start, ft.end, ft.score, parents) for ft in temp_fts ]
+            self.exons = [ Exon("temp", ft.ch, ft.source, "exon", ft.strand, ft.start, ft.end, ft.score, parents, original_id=None) for ft in temp_fts ]
             for e in self.exons:
                 e._genome_context = self._genome_context
             self.collapse_exons()
 
         # Exons rebuilt from the transcript
         else:
-            self.exons = [Exon(f"temp", self.ch, self.source, "exon", self.strand, self.start, self.end, self.score, parents)]
+            self.exons = [Exon(f"temp", self.ch, self.source, "exon", self.strand, self.start, self.end, self.score, parents, original_id=None)]
             self.exons[0]._genome_context = self._genome_context
 
         self.rename_exons(base_id=self.id)
@@ -844,7 +856,7 @@ class Transcript(Feature):
         last = max(self.exons, key=lambda e: e.end)
 
         def new_exon(cs):
-            exon = Exon(f"{self.id}_new_exon_{len(added) + 1}", self.ch, cs.source, "exon", self.strand, cs.start, cs.end, cs.score, [self.id])
+            exon = Exon(f"{self.id}_new_exon_{len(added) + 1}", self.ch, cs.source, "exon", self.strand, cs.start, cs.end, cs.score, [self.id], original_id=None)
             exon._genome_context = self._genome_context
             exon.coding = True
             self.exons.append(exon)
@@ -894,7 +906,7 @@ class Transcript(Feature):
             number = total - n if self.strand == "-" else n + 1
             intron = Intron(f"{self.id}_intron_{number}", self.ch,
                             self.source, "intron", self.strand,
-                            start, end, self.score, parents)
+                            start, end, self.score, parents, original_id=None)
             intron._genome_context = self._genome_context
             self.introns.append(intron)
         if self.strand == "+":

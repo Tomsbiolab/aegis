@@ -110,6 +110,7 @@ class GffEntry:
     joined_fragments: int = 0     # pieces with no '=' appended to the free-text value before them
     dropped_fragments: int = 0    # pieces with no '=' that could not be appended (nor used as a bare ID)
     parent_key: str = "Parent"    # spelling of the Parent attribute as read (e.g. 'Derives_from' in Araport11 protein rows)
+    original_id: str | None = None  # ID attribute as read from the file; None when absent and synthesised by AEGIS
 
 def parse_gff_parts(parts) -> GffEntry:
 
@@ -150,6 +151,7 @@ def parse_gff_parts(parts) -> GffEntry:
             pseudogene = True
 
     entry_id = attr_dict.pop(INT_ID, "")
+    original_id = entry_id or None
     parents = attr_dict.pop(INT_PARENT, [])
     joined_fragments, dropped_fragments = attr_dict.pop(FRAGMENTS, (0, 0))
     parent_key = attr_dict.pop(PARENT_KEY, INT_PARENT)
@@ -175,6 +177,7 @@ def parse_gff_parts(parts) -> GffEntry:
         joined_fragments=joined_fragments,
         dropped_fragments=dropped_fragments,
         parent_key=parent_key,
+        original_id=original_id,
     )
 
 _ID_SEPARATORS = re.compile(r"[:._|-]")
