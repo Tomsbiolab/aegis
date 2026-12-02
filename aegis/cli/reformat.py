@@ -4,11 +4,15 @@ from typing import Optional
 from typing_extensions import Annotated
 
 from ..annotation import Annotation, detect_file_format, read_file_with_fallback
-from .utils import IO_PANEL, EXEC_PANEL, FORMAT_PANEL, COORDS_PANEL, ANNOT_EXTENSIONS, resolve_bio_name
+from .utils import IO_PANEL, EXEC_PANEL, FORMAT_PANEL, COORDS_PANEL, ANNOT_EXTENSIONS, resolve_bio_name, aegis_command
+
+ADVANCED_PANELS = (
+    COORDS_PANEL,
+)
 
 app = typer.Typer(add_completion=False, no_args_is_help=True)
 
-@app.command()
+@aegis_command(app, advanced_panels=ADVANCED_PANELS)
 def main(
     annotation_file: Annotated[str, typer.Argument(
         help="Path to the input annotation GFF/GTF file (or provide via -a/--annotation)."

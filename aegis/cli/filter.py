@@ -4,13 +4,13 @@ from typing import List, Optional
 from typing_extensions import Annotated
 
 from ..annotation import Annotation
-from .utils import split_callback, resolve_bio_name, ANNOT_EXTENSIONS, IO_PANEL, EXEC_PANEL, FILTER_PANEL
+from .utils import split_callback, resolve_bio_name, ANNOT_EXTENSIONS, IO_PANEL, EXEC_PANEL, FILTER_PANEL, aegis_command
 from ..conf import RNA_CLASSES
 
 app = typer.Typer(add_completion=False, no_args_is_help=True)
 
 
-@app.command()
+@aegis_command(app)
 def main(
     annotation_file: Annotated[str, typer.Argument(
         help="Path to the input annotation GFF/GTF file (or provide via -a/--annotation)."

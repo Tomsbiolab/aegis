@@ -29,8 +29,8 @@ class CDS(Feature):
     transl_except: tuple[tuple[int, int, str], ...]
     exception: str|None
 
-    def __init__(self, CDS_segments:list, feature_id:str, ch:str, source:str, feature:str, strand:str, start:int, end:int, score:str, parents:list[str]=[], attributes:dict={}):
-        super().__init__(feature_id, ch, source, feature, strand, start, end, score, parents, attributes)    
+    def __init__(self, CDS_segments:list, feature_id:str, ch:str, source:str, feature:str, strand:str, start:int, end:int, score:str, parents:list[str]=[], attributes:dict={}, original_id:str|None=Feature._UNSET):
+        super().__init__(feature_id, ch, source, feature, strand, start, end, score, parents, attributes, original_id=original_id)    
         self.main = False
         self.CDS_segments = CDS_segments
         self.update_span()
@@ -199,7 +199,6 @@ class CDS(Feature):
             cs_count += 1
 
             if rename_cs:
-
                 if cds_segment_ids:
                     cs.id = f"{self.id}{sep}{cs_count}"
                 else:
@@ -260,11 +259,9 @@ class CDS(Feature):
                     stacklevel=2,
                 )
                 return ["", ""]
-            scf_seq = genome.scaffolds[self.ch].seq
-            scf_len = len(scf_seq)
             if len(self.CDS_segments) > 1:
                 self.CDS_segments.sort()
-            fw_seq = "".join(scf_seq[max(0, cs.start - 1):min(scf_len, cs.end)] for cs in self.CDS_segments)
+            fw_seq = "".join(cs._genome_slice(genome) or "" for cs in self.CDS_segments)
             return [fw_seq, reverse_complement(fw_seq)]
 
     @property
@@ -282,11 +279,9 @@ class CDS(Feature):
                     stacklevel=2,
                 )
                 return ["", ""]
-            scf_seq = hard_genome.scaffolds[self.ch].seq
-            scf_len = len(scf_seq)
             if len(self.CDS_segments) > 1:
                 self.CDS_segments.sort()
-            fw_seq = "".join(scf_seq[max(0, cs.start - 1):min(scf_len, cs.end)] for cs in self.CDS_segments)
+            fw_seq = "".join(cs._genome_slice(hard_genome, "hard-masked genome") or "" for cs in self.CDS_segments)
             return [fw_seq, reverse_complement(fw_seq)]
 
     @property
@@ -386,21 +381,39 @@ class CDS(Feature):
             if has_unadjusted_shift:
                 print(f"Warning: {self.id} has a phase mismatch across introns; mature mRNA spliced continuously without adjusting junction bases.")
 
+        # When internal phase shifts are adjusted, each phase-delimited block is anchored by its
+        # annotated 5' phase, so any trailing incomplete codon is trimmed from the 3' end for both
+        # mode="end" and mode="start".
         if shifts_to_adjust and mode in ("start", "end"):
             coding_parts = []
             segment_intervals = []
             pending_leftover = ""
             # Bases dropped at each adjusted junction (index of its downstream segment in working_segs)
             dropped_bases = {}
-            n_segs = len(working_segs)
+
+            def _trim_tail(bases: int):
+                while bases > 0 and segment_intervals:
+                    s_start, s_end = segment_intervals[-1]
+                    seg_len = s_end - s_start + 1
+                    if bases >= seg_len:
+                        segment_intervals.pop()
+                        bases -= seg_len
+                    else:
+                        if self.strand != "-":
+                            segment_intervals[-1] = (s_start, s_end - bases)
+                        else:
+                            segment_intervals[-1] = (s_start + bases, s_end)
+                        bases = 0
+
             for i, cs in enumerate(working_segs):
                 p = cs.phase or 0
                 s = cs.seq
-                l = len(s)
                 if i == 0:
                     trim_5p = p
-                    lo = (l - p) % 3
-                    coding_parts.append(s[p : l - lo])
+                    rem = s[p:]
+                    lo = len(rem) % 3
+                    coding_parts.append(rem[: len(rem) - lo])
+                    pending_leftover = rem[len(rem) - lo :]
                 elif i in adjusted_junctions:
                     leading = s[:p]
                     if len(pending_leftover) + len(leading) == 3:
@@ -408,37 +421,34 @@ class CDS(Feature):
                         coding_parts.append(pending_leftover + leading)
                     else:
                         trim_5p = p
+                        if pending_leftover:
+                            _trim_tail(len(pending_leftover))
                         if pending_leftover or leading:
                             dropped_bases[i] = len(pending_leftover) + len(leading)
-                    lo = (l - p) % 3
-                    coding_parts.append(s[p : l - lo])
+                    rem = s[p:]
+                    lo = len(rem) % 3
+                    coding_parts.append(rem[: len(rem) - lo])
+                    pending_leftover = rem[len(rem) - lo :]
                 else:
                     # Spliced continuously: the leftover bases of the previous segment open this segment's first codon
                     trim_5p = 0
-                    lo = (len(pending_leftover) + l) % 3
-                    coding_parts.append(pending_leftover + s[: l - lo])
-                pending_leftover = s[l - lo :]
-
-                if i == n_segs - 1:
-                    trim_3p = lo
-                elif i + 1 not in adjusted_junctions:
-                    trim_3p = 0
-                else:
-                    next_p = working_segs[i + 1].phase or 0
-                    if lo + next_p == 3:
-                        trim_3p = 0
-                    else:
-                        trim_3p = lo
+                    combined = pending_leftover + s
+                    lo = len(combined) % 3
+                    coding_parts.append(combined[: len(combined) - lo])
+                    pending_leftover = combined[len(combined) - lo :]
 
                 if self.strand != "-":
                     g_start = cs.start + trim_5p
-                    g_end = cs.end - trim_3p
+                    g_end = cs.end
                 else:
                     g_end = cs.end - trim_5p
-                    g_start = cs.start + trim_3p
+                    g_start = cs.start
 
                 if g_start <= g_end:
                     segment_intervals.append((int(g_start), int(g_end)))
+
+            if pending_leftover:
+                _trim_tail(len(pending_leftover))
 
             coding_seq = "".join(coding_parts)
             untranslated_3p = pending_leftover
@@ -507,7 +517,7 @@ class CDS(Feature):
                     segment_attributes = self.CDS_segments[0].misc_attributes if self.CDS_segments else None
 
                     for start, end in corrected_segments:
-                        new_segment = Feature(feature_id=self.id, ch=self.ch, start=start, end=end, strand=self.strand, parents=new_parents, source=self.source, score=self.score, feature=self.feature)
+                        new_segment = Feature(feature_id=self.id, ch=self.ch, start=start, end=end, strand=self.strand, parents=new_parents, source=self.source, score=self.score, feature=self.feature, original_id=self.original_id)
                         new_segment._genome_context = self._genome_context
                         if segment_attributes:
                             new_segment.misc_attributes = segment_attributes[:]
@@ -631,22 +641,26 @@ class CDS(Feature):
         if len(self.CDS_segments) > 1:
             self.CDS_segments.sort()
         working_segs = self.CDS_segments if self.strand != "-" else list(reversed(self.CDS_segments))
+        working_prot = prot_segs if self.strand != "-" else tuple(reversed(prot_segs))
 
         intervals = []
         offset = 0
+        p_idx = 0
+        n_prot = len(working_prot)
         for cs in working_segs:
+            if p_idx >= n_prot:
+                break
             seg_start, seg_end = cs.start, cs.end
-            for p_start, p_end in prot_segs:
-                ov_start = max(seg_start, p_start)
-                ov_end = min(seg_end, p_end)
-                if ov_start <= ov_end:
-                    if self.strand != "-":
-                        s = offset + (ov_start - seg_start)
-                        e = offset + (ov_end - seg_start)
-                    else:
-                        s = offset + (seg_end - ov_end)
-                        e = offset + (seg_end - ov_start)
-                    intervals.append((int(s), int(e)))
+            p_start, p_end = working_prot[p_idx]
+            if seg_start <= p_start and p_end <= seg_end:
+                if self.strand != "-":
+                    s = offset + (p_start - seg_start)
+                    e = offset + (p_end - seg_start)
+                else:
+                    s = offset + (seg_end - p_end)
+                    e = offset + (seg_end - p_start)
+                intervals.append((int(s), int(e)))
+                p_idx += 1
             offset += cs.size
 
         if not intervals:
@@ -698,8 +712,8 @@ class Exon(Feature):
 
     _ID_NUMBER_RE = re.compile(r'(?:^|[^A-Za-z])(?:exon|e)[:_.\-]?(\d+)$', re.IGNORECASE)
 
-    def __init__(self, feature_id:str, ch:str, source:str, feature:str, strand:str, start:int, end:int, score:str, parents:list[str]=[], attributes:dict={}):
-        super().__init__(feature_id, ch, source, feature, strand, start, end, score, parents, attributes)
+    def __init__(self, feature_id:str, ch:str, source:str, feature:str, strand:str, start:int, end:int, score:str, parents:list[str]=[], attributes:dict={}, original_id:str|None=Feature._UNSET):
+        super().__init__(feature_id, ch, source, feature, strand, start, end, score, parents, attributes, original_id=original_id)
 
 class UTR(Feature):
 
@@ -708,8 +722,8 @@ class UTR(Feature):
     __slots__ = ('prime', 'provisional')
 
     _ID_NUMBER_RE = re.compile(r'(?:^|[^A-Za-z])(?:five_prime_utr|three_prime_utr|utr|u)[:_.\-]?(\d+)$', re.IGNORECASE)
-    def __init__(self, feature_id:str, ch:str, source:str, feature:str, strand:str, start:int, end:int, score:str, parents:list[str]=[], attributes:dict={}):
-        super().__init__(feature_id, ch, source, feature, strand, start, end, score, parents, attributes)
+    def __init__(self, feature_id:str, ch:str, source:str, feature:str, strand:str, start:int, end:int, score:str, parents:list[str]=[], attributes:dict={}, original_id:str|None=Feature._UNSET):
+        super().__init__(feature_id, ch, source, feature, strand, start, end, score, parents, attributes, original_id=original_id)
         self.provisional = False
         feat_lower = str(feature).lower()
         if "5" in feat_lower or "five" in feat_lower:
@@ -721,8 +735,8 @@ class Intron(Feature):
     __slots__ = ('intra_coding',)
     canonical_seqs = ["GT-AG", "GC-AG", "AT-AC"]
 
-    def __init__(self, feature_id:str, ch:str, source:str, feature:str, strand:str, start:int, end:int, score:str, parents:list[str]=[], attributes:dict={}):
-        super().__init__(feature_id, ch, source, feature, strand, start, end, score, parents, attributes)
+    def __init__(self, feature_id:str, ch:str, source:str, feature:str, strand:str, start:int, end:int, score:str, parents:list[str]=[], attributes:dict={}, original_id:str|None=Feature._UNSET):
+        super().__init__(feature_id, ch, source, feature, strand, start, end, score, parents, attributes, original_id=original_id)
         self.intra_coding = False
 
     @property

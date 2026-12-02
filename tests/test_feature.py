@@ -158,6 +158,48 @@ class TestFeatureComparisons:
         f2 = make_feature(strand="-")
         assert not f1.equal_sequence(f2)
 
+    def test_colocated_ordering_is_consistent_and_hashable(self, make_exon):
+        # BUG-31: explicit __gt__/__ge__ avoid @total_ordering contradicting <= without breaking hashing
+        ea = make_exon(feature_id="e1", start=100, end=200)
+        eb = make_exon(feature_id="e2", start=100, end=200)
+        assert ea <= eb
+        assert ea >= eb
+        assert not (ea < eb)
+        assert not (ea > eb)
+        assert not (eb > ea)
+        assert ea != eb
+        assert len({ea, eb}) == 2
+
+    def test_identical_checks_mro_slots_and_nested_containers(self, make_feature, make_exon, make_gene, make_transcript, make_CDS, make_CDS_segment):
+        # BUG-31: Exon inherits all slots from Feature; Gene/Transcript/CDS compare nested containers & helper objects
+        e1 = make_exon(feature_id="e1", ch="chr1", start=100, end=200, strand="+")
+        e2 = make_exon(feature_id="e2", ch="chr2", start=500, end=900, strand="-")
+        assert not e1.identical(e2)
+        assert e1.identical(e1.copy())
+
+        # Exact-type symmetry: Feature vs Exon
+        f = make_feature(feature_id="e1", ch="chr1", feature="exon", start=100, end=200, strand="+")
+        assert not f.identical(e1)
+        assert not e1.identical(f)
+
+        # Cloned Gene with nested Transcript, Exon, CDS, Protein, and FeatureQuality
+        from aegis.misc_features import Protein
+        g = make_gene(feature_id="g1", start=100, end=300)
+        t = make_transcript(feature_id="t1", start=100, end=300)
+        t.exons = [make_exon(feature_id="e1", start=100, end=300)]
+        seg = make_CDS_segment("c1", start=100, end=108, phase=0)
+        cds = make_CDS(segments=[seg], feature_id="c1")
+        cds.protein = Protein(prot_id="c1.prot", sequence="MK*", chrom="chr1", start=100, end=108, readthrough="end", nuc_seq="ATGAAATAA", segments=((100, 108),))
+        t.CDSs = {"c1": cds}
+        g.transcripts = {"t1": t}
+        _ = g.quality  # instantiate FeatureQuality with _feature back-reference
+
+        g_copy = g.copy()
+        assert g.identical(g_copy)
+
+        g_copy.transcripts["t1"].CDSs["c1"].protein.seq = "MR*"
+        assert not g.identical(g_copy)
+
 
 # ============================================================
 # GFF output

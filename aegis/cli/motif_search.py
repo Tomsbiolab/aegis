@@ -17,6 +17,7 @@ from .utils import (
     FASTA_EXTENSIONS,
     detect_file_type,
     resolve_bio_name,
+    aegis_command,
 )
 
 app = typer.Typer(add_completion=False, no_args_is_help=True)
@@ -59,7 +60,7 @@ def _read_gene_list(path: str, header: bool = False) -> list[str]:
                 genes.append(token)
     return genes
 
-@app.command()
+@aegis_command(app)
 def main(
     annotation_file: Annotated[Optional[str], typer.Argument(
         help="Path to the input annotation GFF/GTF file (or provide via -a/--annotation)."
@@ -182,7 +183,7 @@ def main(
     genelist = genelist_in
 
     if final_motif_len is None:
-        if re.search(r'[[\](){}+*?|\\]', motif_in):
+        if re.search(r'[\[\](){}+*?|\\]', motif_in):
             raise typer.BadParameter(
                 f"Cannot auto-deduce motif length from regular expression '{motif_in}'. "
                 f"Please specify the actual span/length of the motif explicitly using -ml/--motif-length (e.g. for 'TATA[AT]A', use -ml 6)."

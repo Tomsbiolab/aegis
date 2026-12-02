@@ -3,7 +3,7 @@ from typer.testing import CliRunner
 
 from aegis.cli import app
 
-runner = CliRunner(env={"_TYPER_FORCE_DISABLE_TERMINAL": "1"})
+runner = CliRunner(env={"_TYPER_FORCE_DISABLE_TERMINAL": "1", "COLUMNS": "160"})
 
 
 def test_suite_panel_orders_all_tools():
@@ -15,8 +15,8 @@ def test_suite_panel_orders_all_tools():
     ]
 
     for cmd in commands_to_check:
-        res = runner.invoke(app, [cmd, "--help"])
-        assert res.exit_code == 0, f"Command {cmd} --help failed: {res.stdout}"
+        res = runner.invoke(app, [cmd, "--full-help"])
+        assert res.exit_code == 0, f"Command {cmd} --full-help failed: {res.stdout}"
         
         p_io = res.stdout.find("Input / Output Options")
         p_exec = res.stdout.find("Execution & Debugging")
@@ -81,7 +81,7 @@ def test_extract_mode_default_and_help():
 
 def test_orthology_panel_title():
     """Verify orthology does not duplicate 'Output' panel names."""
-    res = runner.invoke(app, ["orthology", "--help"])
+    res = runner.invoke(app, ["orthology", "--full-help"])
     assert res.exit_code == 0
     assert "Result Filtering & Table Formatting" in res.stdout
     assert "Output & Filtering Options" not in res.stdout
@@ -165,7 +165,7 @@ def test_list_columns_panel_precedes_filtering():
 
 def test_extract_panel_order():
     """Verify sequence generation panels precede Output Sequence Header Options."""
-    res = runner.invoke(app, ["extract", "--help"])
+    res = runner.invoke(app, ["extract", "--full-help"])
     assert res.exit_code == 0
     p_cds = res.stdout.find("CDS Inference & Reworking")
     p_gc = res.stdout.find("Genetic Codes")
@@ -189,11 +189,107 @@ def test_summary_reference_aliases():
 
 def test_tidy_coords_panel():
     """Verify tidy groups coordinate options in Coordinate & Phase Options."""
-    res = runner.invoke(app, ["tidy", "--help"])
+    res = runner.invoke(app, ["tidy", "--full-help"])
     assert res.exit_code == 0
     p_coords = res.stdout.find("Coordinate & Phase Options")
     assert p_coords != -1
     assert "--coordinate-polishing" in res.stdout
+
+
+PROGRESSIVE_HELP_COMMANDS = [
+    (["extract"], "CDS Inference & Reworking", "--infer-missing-cds"),
+    (["orthology"], "BLASTp Options", "--skip-all-blasts"),
+    (["reformat"], "Coordinate & Phase Options", "--collapse-exons"),
+    (["rename"], "Subfeature & Model Options", "--rename-minimal"),
+    (["split"], "Organelle Detection", "--mitochondria-chroms"),
+    (["subset"], "Reference FASTA Options", "--header-id-tag"),
+    (["summary"], "Genetic Codes", "--taxonomy"),
+    (["tidy"], "Coordinate & Phase Options", "--reset-phases-zero"),
+    (["tidy-genome"], "Coordinate & Phase Options", "--reset-phases-zero"),
+]
+
+CONCISE_HELP_COMMANDS = [
+    [],
+    ["list"],
+    ["filter"],
+    ["list", "genes"],
+    ["list", "transcripts"],
+    ["merge"],
+    ["motifs"],
+    ["overlap"],
+    ["peaks"],
+    ["prune"],
+    ["summary-genome"],
+    ["symbols"],
+]
+
+
+def test_no_args_displays_basic_help_for_all_commands():
+    """Running any command with no parameters should print its basic help automatically."""
+    all_cmds = [cmd for cmd, _, _ in PROGRESSIVE_HELP_COMMANDS] + CONCISE_HELP_COMMANDS
+    for cmd in all_cmds:
+        res_no_args = runner.invoke(app, cmd)
+        res_help = runner.invoke(app, cmd + ["--help"])
+        assert res_help.exit_code == 0, f"{cmd} --help failed: {res_help.output}"
+        assert res_no_args.output.strip() == res_help.output.strip(), (
+            f"No-args output differed from --help for {cmd}"
+        )
+
+
+def test_progressive_help_hides_advanced_panels_and_expands_on_full_help():
+    """Long CLIs show core panels on --help and all panels on --full-help."""
+    for cmd, hidden_panel, hidden_flag in PROGRESSIVE_HELP_COMMANDS:
+        res_basic = runner.invoke(app, cmd + ["--help"])
+        res_full = runner.invoke(app, cmd + ["--full-help"])
+
+        assert res_basic.exit_code == 0
+        assert res_full.exit_code == 0
+        assert "--full-help" in res_basic.stdout
+        basic_flat = " ".join(res_basic.stdout.split())
+        assert "Additional option panels hidden for brevity" in basic_flat
+        assert hidden_panel in basic_flat  # listed in epilog summary
+        assert f"─ {hidden_panel} ─" not in res_basic.stdout  # not rendered as a panel
+        assert hidden_flag not in res_basic.stdout
+
+        assert f"─ {hidden_panel} ─" in res_full.stdout
+        assert hidden_flag in res_full.stdout
+        assert "Additional option panels hidden for brevity" not in " ".join(res_full.stdout.split())
+
+
+def test_tidy_full_help_preserves_permanently_hidden_flags():
+    """Intentionally hidden flags (e.g. --no-clean-features) remain hidden even in --full-help."""
+    res_full = runner.invoke(app, ["tidy", "--full-help"])
+    assert res_full.exit_code == 0
+    # Mentioned in --compatible help text, but never listed as its own option row
+    assert "--no-clean-features  " not in res_full.stdout
+
+
+def test_concise_commands_accept_full_help_as_hidden_alias():
+    """Short commands and groups hide --full-help from --help, yet accept it cleanly."""
+    for cmd in CONCISE_HELP_COMMANDS:
+        res_help = runner.invoke(app, cmd + ["--help"])
+        res_full = runner.invoke(app, cmd + ["--full-help"])
+
+        assert res_help.exit_code == 0
+        assert res_full.exit_code == 0
+        assert "--full-help" not in res_help.stdout
+        assert "Additional option panels hidden for brevity" not in res_help.stdout
+        assert res_full.stdout == res_help.stdout
+
+
+def test_standalone_module_app_matches_progressive_help():
+    """Per-module standalone Typer apps expose the same progressive help behaviour."""
+    from aegis.cli.extract import app as extract_app
+
+    res_no_args = runner.invoke(extract_app, [])
+    res_help = runner.invoke(extract_app, ["--help"])
+    res_full = runner.invoke(extract_app, ["--full-help"])
+
+    assert res_help.exit_code == 0
+    assert res_full.exit_code == 0
+    assert res_no_args.output.strip() == res_help.output.strip()
+    assert "--infer-missing-cds" not in res_help.stdout
+    assert "--infer-missing-cds" in res_full.stdout
 
 
 def test_cli_subcommands_preserve_utrs_on_export(tmp_path):

@@ -238,6 +238,65 @@ class TestCDS:
         reconstructed = "".join(cds.seq[s:e+1] for s, e in intervals)
         assert len(reconstructed) == len(cds.protein.nuc_seq)
 
+    @pytest.mark.parametrize("strand, seq, segments, expected_intervals", [
+        ("+", "ATGAAACCCGAATTTCCCGGGTA", [(1, 10, 0), (10, 21, 2)], ((0, 9), (10, 20))),
+        ("-", "AAAAAAAAAACCCGGGAAATTCGGGTTTCAT", [(10, 21, 2), (21, 30, 0)], ((0, 9), (10, 20))),
+    ])
+    def test_cds_relative_coding_intervals_slippage(self, make_CDS, make_CDS_segment, monkeypatch, strand, seq, segments, expected_intervals):
+        # BUG-27: -1 programmed frameshift must not duplicate the shared base or emit unsorted intervals on - strand
+        class DummyScaffold:
+            pass
+        DummyScaffold.seq = seq
+        class DummyGenome:
+            scaffolds = {"chr1": DummyScaffold()}
+            name = "dummy"
+        monkeypatch.setattr(Feature, "_ACTIVE_GENOME", DummyGenome())
+        segs = [make_CDS_segment(f"s{i}", strand=strand, start=a, end=b, phase=p) for i, (a, b, p) in enumerate(segments)]
+        cds = make_CDS(segments=segs, strand=strand)
+        cds.generate_protein(mode="end")
+
+        assert cds.relative_coding_intervals == expected_intervals
+        assert (cds.relative_coding_start, cds.relative_coding_end) == (0, 20)
+        reconstructed = "".join(cds.seq[s:e+1] for s, e in cds.relative_coding_intervals)
+        assert reconstructed == cds.protein.nuc_seq
+
+    def test_cds_relative_coding_intervals_skips_upstream_slippage_segment(self, make_CDS, make_CDS_segment, monkeypatch):
+        from aegis.misc_features import Protein
+        # Protein starts on base 10 of the downstream segment (skipping upstream 1..10): base 10 must not be duplicated
+        seg1 = make_CDS_segment("s1", start=1, end=10, strand="+", phase=0)
+        seg2 = make_CDS_segment("s2", start=10, end=21, strand="+", phase=2)
+        cds = make_CDS(segments=[seg1, seg2], strand="+")
+        cds.protein = Protein(
+            prot_id="p1", sequence="MKP*", chrom="chr1",
+            start=10, end=21, readthrough="orf",
+            nuc_seq="ATGAAACCC" + "TAA",
+            segments=((10, 21),),
+        )
+        assert cds.relative_coding_intervals == ((10, 21),)
+        assert (cds.relative_coding_start, cds.relative_coding_end) == (10, 21)
+
+    def test_circular_origin_spanning_seqs_and_strand_resolution(self, make_CDS, make_CDS_segment, monkeypatch):
+        # BUG-29: CDS.seqs / hard_seqs must wrap across the origin on circular contigs so unstranded ORF resolution works
+        class CircularScaffold:
+            seq = "TTTCAT" + "A" * 11 + "TTA"
+            circular = True
+            organelle = False
+        class DummyGenome:
+            name = "circ"
+            scaffolds = {"chrC": CircularScaffold()}
+        monkeypatch.setattr(Feature, "_ACTIVE_GENOME", DummyGenome())
+        monkeypatch.setattr(Feature, "_ACTIVE_HARD_GENOME", DummyGenome())
+
+        seg = make_CDS_segment("c1", ch="chrC", strand=".", start=18, end=26, phase=0)
+        cds = make_CDS(segments=[seg], ch="chrC", strand=".", feature_id="c1")
+        assert cds.seqs == ["TTATTTCAT", "ATGAAATAA"]
+        assert cds.hard_seqs == ["TTATTTCAT", "ATGAAATAA"]
+
+        cds.generate_protein(mode="orf", must_have_stop=True)
+        assert cds.strand == "-"
+        assert cds.protein is not None
+        assert cds.protein.seq == "MK*"
+
     @pytest.mark.parametrize("cds_id, expected", [
         ("AT1G17000:CDS:1", 1),
         ("t1_CDS001", 1),
@@ -424,6 +483,44 @@ class TestCDS:
         p, _ = self._shift_protein(make_CDS, make_CDS_segment, monkeypatch, "+", [(1, 10, 0), (12, 22, 2)], "intra_exon", attributes={"exception": "ribosomal slippage"})
         assert p.exception == "ribosomal slippage"
         assert p.tags["exception"] == "ribosomal slippage"
+
+    def test_one_bp_continuous_segment_after_leftover_preserves_frame(self, make_CDS, make_CDS_segment, monkeypatch):
+        # BUG-28a: 1-bp segment (30..30) following a 1-bp leftover from 11..16 (phase 2) must not negative-slice s[:-1]
+        s1 = list("A" * 60)
+        s1[0:9] = list("ATGAAACCC")
+        s1[10:16] = list("CCCTTT")
+        s1[29:30] = list("A")
+        s1[39:49] = list("GGGGCCCTAA")
+        seq = "".join(s1)
+        segments = [(1, 9, 0), (11, 16, 2), (30, 30, 2), (40, 49, 1)]
+        p, _ = self._shift_protein(make_CDS, make_CDS_segment, monkeypatch, "+", segments, "intra_exon", seq=seq)
+        assert len(p.nuc_seq) % 3 == 0
+        assert p.nuc_seq == "ATGAAACCC" + "CTT" + "TAGGGGCCCTAA"
+        assert p.seq == "MKPL*GP*"
+        assert p.segments == ((1, 9), (13, 16), (30, 30), (40, 49))
+        assert sum(e - s + 1 for s, e in p.segments) == len(p.nuc_seq)
+
+    @pytest.mark.parametrize("strand, segments, expected_segments", [
+        # 2-bp pending_leftover spans seg1 (1 bp) + 1-bp seg2 (1 bp) and is dropped at the 3' end
+        ("+", [(1, 9, 0), (11, 16, 2), (30, 30, 2)], ((1, 9), (13, 15))),
+        # 2-bp pending_leftover spans seg1 + 1-bp seg2 and is dropped at an adjusted junction before seg3
+        ("+", [(1, 9, 0), (11, 16, 2), (30, 30, 2), (32, 40, 0)], ((1, 9), (13, 15), (32, 40))),
+        # Minus-strand mirror of the 3'-end drop
+        ("-", [(10, 10, 2), (24, 29, 2), (31, 39, 0)], ((25, 27), (31, 39))),
+    ])
+    def test_dropped_leftover_spanning_one_bp_segment_keeps_segments_in_sync(self, make_CDS, make_CDS_segment, monkeypatch, strand, segments, expected_segments):
+        p, _ = self._shift_protein(make_CDS, make_CDS_segment, monkeypatch, strand, segments, "intra_exon")
+        assert len(p.nuc_seq) % 3 == 0
+        assert p.segments == expected_segments
+        assert sum(e - s + 1 for s, e in p.segments) == len(p.nuc_seq)
+
+    def test_adjusted_shift_mode_start_trims_trailing_incomplete_codon_at_3p(self, make_CDS, make_CDS_segment, monkeypatch):
+        # BUG-28b (Option A): adjusted shifts anchor each block on its annotated 5' phase and trim 3' surplus
+        seq = "ATGAAACCCAGGGCCCTAA"
+        p, _ = self._shift_protein(make_CDS, make_CDS_segment, monkeypatch, "+", [(1, 9, 0), (11, 19, 2)], "intra_exon", mode="start", seq=seq)
+        assert p.trimmed_5p == 0
+        assert p.trimmed_3p == 1
+        assert len(p.nuc_seq) % 3 == 0
 
 
 

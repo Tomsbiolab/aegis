@@ -15,6 +15,7 @@ from .utils import (
     FASTA_EXTENSIONS,
     split_callback,
     resolve_unique_names,
+    aegis_command,
 )
 
 app = typer.Typer(add_completion=False, no_args_is_help=True)
@@ -336,7 +337,7 @@ def render_terminal_table(headers: list[str], rows: list[list[str]], summary_row
     return "\n".join(lines)
 
 
-@app.command()
+@aegis_command(app)
 def main(
     genome_files: Annotated[List[str], typer.Argument(
         help="Path to one or more input genome FASTA file(s) (or provide via -g/--genomes)."

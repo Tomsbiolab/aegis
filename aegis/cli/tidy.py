@@ -24,16 +24,29 @@ from .utils import (
     EXEC_PANEL,
     CDS_PANEL,
     COORDS_PANEL,
+    GENETIC_CODES_PANEL,
+    ORGANELLE_PANEL,
     MODEL_PANEL,
     ATTR_PANEL,
     FEATURE_PANEL,
     FASTA_HEADER_PANEL,
+    aegis_command,
 )
 from ..conf import RNA_CLASSES
 
+ADVANCED_PANELS = (
+    ATTR_PANEL,
+    FEATURE_PANEL,
+    CDS_PANEL,
+    COORDS_PANEL,
+    GENETIC_CODES_PANEL,
+    ORGANELLE_PANEL,
+    FASTA_HEADER_PANEL,
+)
+
 app = typer.Typer(add_completion=False, no_args_is_help=True)
 
-@app.command()
+@aegis_command(app, advanced_panels=ADVANCED_PANELS)
 def main(
     annotation_file: Annotated[str, typer.Argument(
         help="Path to the input annotation GFF/GTF file (or provide via -a/--annotation)."

@@ -903,7 +903,7 @@ class Genome():
 
         try:
             df = pd.read_csv(DAPseq_output_file, delimiter='\t', dtype=str)
-            df.dropna(how='all', inplace=True)
+            df = df.dropna(how='all')
         except FileNotFoundError:
             print(f"Error: DAPseq file not found: {DAPseq_output_file}")
             return
@@ -912,7 +912,7 @@ class Genome():
             top_df = df
         else:
             df['score'] = pd.to_numeric(df['score'], errors='coerce')
-            df.dropna(subset=['score'], inplace=True)
+            df = df.dropna(subset=['score'])
             top_df = df.nlargest(top, 'score')
 
         peaks = {}

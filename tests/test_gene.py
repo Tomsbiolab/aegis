@@ -140,24 +140,62 @@ class TestGeneRename:
 # ============================================================
 
 class TestGeneObtainBaseId:
-    def test_base_id_strips_gene_prefix(self, make_gene):
-        """obtain_base_id sets self.base_id by stripping 'gene' prefix."""
-        g = make_gene(feature_id="gene001")
-        # "gene001" starts with "gene" → base_id = id[4:] = "001"
-        assert g.base_id == "001"
-
-    def test_base_id_with_gene_suffix(self, make_gene):
-        g = make_gene(feature_id="Vitvi01g00123_gene")
-        assert g.base_id == "Vitvi01g00123"
-
-    def test_base_id_no_gene_in_name(self, make_gene):
-        g = make_gene(feature_id="AT1G00100")
-        assert g.base_id == "AT1G00100"
+    @pytest.mark.parametrize("gene_id, expected", [
+        ("gene-LOC100263960", "LOC100263960"),
+        ("gene_001", "001"),
+        ("gene:AT1G00100", "AT1G00100"),
+        ("gene.001", "001"),
+        ("Vitvi01g00123_gene", "Vitvi01g00123"),
+        ("AT1G00100-gene", "AT1G00100"),
+        ("AT1G00100:gene", "AT1G00100"),
+        ("AT1G00100.gene", "AT1G00100"),
+        # Bare 'gene' with no separator is part of the ID and must stay intact
+        ("gene001", "gene001"),
+        ("gene10021-v1.0-hybrid", "gene10021-v1.0-hybrid"),
+        ("mygene", "mygene"),
+        ("AT1G00100", "AT1G00100"),
+        # Never strip down to an empty string
+        ("gene-", "gene-"),
+        ("_gene", "_gene"),
+    ])
+    def test_base_id_only_strips_separated_gene_tag(self, make_gene, gene_id, expected):
+        g = make_gene(feature_id=gene_id)
+        assert g.base_id == expected
 
     def test_base_id_original_flag(self, make_gene):
-        g = make_gene(feature_id="gene001")
+        g = make_gene(feature_id="gene-001")
         assert g.base_id == "001"
         assert g.original_base_id == "001"
+
+    def test_rename_strip_gene_tag_modes(self, make_gene):
+        # Default (False): leaves ID intact
+        g = make_gene(feature_id="gene-LOC1")
+        g.rename(count=1, base_id_as_id=False)
+        assert g.id == "gene-LOC1"
+        assert g.renamed is False
+
+        # True: strips only separated gene tags
+        g1 = make_gene(feature_id="gene-LOC1")
+        g1.rename(count=1, base_id_as_id=True)
+        assert g1.id == "LOC1" and g1.renamed is True
+
+        g2 = make_gene(feature_id="gene10021-v1.0-hybrid")
+        g2.rename(count=1, base_id_as_id=True)
+        assert g2.id == "gene10021-v1.0-hybrid" and g2.renamed is False
+
+        # Explicit tags: strip only the requested tags
+        g3 = make_gene(feature_id="gene:LOC2")
+        g3.rename(count=1, base_id_as_id=("gene-", "gene:"))
+        assert g3.id == "LOC2" and g3.renamed is True
+
+        g4 = make_gene(feature_id="LOC3_gene")
+        g4.rename(count=1, base_id_as_id=("gene-", "gene:"))
+        assert g4.id == "LOC3_gene" and g4.renamed is False
+
+        # Explicit bare tag escape hatch (e.g. legacy strawberry IDs)
+        g5 = make_gene(feature_id="gene10021-v1.0-hybrid")
+        g5.rename(count=1, base_id_as_id=("gene",))
+        assert g5.id == "10021-v1.0-hybrid" and g5.renamed is True
 
 
 # ============================================================

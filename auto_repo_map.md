@@ -72,6 +72,15 @@
       - `def _add_subfeature(self, entry, ft_level, infer_gene_and_transcript_from_subfeatures:bool=False, only_infer_if_none_of_the_parents_exist:bool=True, skip_orphaned_features:bool=False, liftover_exception:bool=True, quiet:bool=False):`
       - `def _get_unique_transcript_id(self, t_id):`
       - `def _get_unique_gene_id(self, id):`
+      - `def genome(self) -> Genome | None:`
+      - `def genome(self, value: Genome | None):`
+      - `def hard_masked_genome(self) -> Genome | None:`
+      - `def hard_masked_genome(self, value: Genome | None):`
+      - `def _bind_gene(self, g: Gene):`
+      - `def _bind_all_features(self):`
+      - `def __deepcopy__(self, memo):`
+      - `def __getstate__(self):`
+      - `def __setstate__(self, state):`
       - `def copy(self):`
       - `def update(self, rename_features:tuple[str,...]=(), keep_existing_ids_if_derived_from_base_id:bool=False, define_synteny:bool=False, sort_processes:int=1, quiet:bool=False, collapse_exons:bool|None=None, collapse_CDSs:bool|None=None, standardise_features:bool=False, remove_missing_transcript_parent_references:bool=False, remove_transcripts_with_no_exons:bool=False, remove_genes_with_no_transcripts:bool=False, remove_genes_with_no_transcripts_even_if_pseudogene:bool=False, update_gene_and_transcript_list:bool=False, coordinate_polishing:Literal["none", "contain", "trim"]|None=None, recalculate_phases:bool|None=None, reset_phases_zero:bool|None=None):`
       - `def update_features(self, standardise=False, quiet:bool=True):`
@@ -123,7 +132,7 @@
       - `def _drop_atypical_features_of(self, removed_ids:set[str], quiet:bool=True) -> int:`
       - `def make_alternative_transcripts_into_genes(self, quiet:bool=False):`
       - `def rename_source(self, new_source:str="aegis", atypical:bool=True, orphaned:bool=True):`
-      - `def rename_ids(self, features:tuple[str,...]=("gene", "transcript", "CDS", "exon", "UTR"), keep_existing_ids_if_derived_from_base_id:bool=False, remove_point_suffix:bool=False, strip_gene_tag:bool=False, keep_subfeature_numbers:bool=False, cds_segment_ids:bool=False, prefix:str="", suffix:str="", spacer:int=100, sep:str="_", g_id_digits:int=5, t_id_digits:int=3, correspondences:bool=False, correspondences_output_dir:str | None = None, correspondences_extension=".tsv", correspondences_filename:str | None = None, correspondences_use_annot_dir:bool=False, correspondences_subfolder:bool=False, correspondences_subfolder_name:str="out_gffs", correspondences_filepath:str | None = None, old_id_names:Literal["alias", "keep"]="alias", quiet:bool=False,`
+      - `def rename_ids(self, features:tuple[str,...]=("gene", "transcript", "CDS", "exon", "UTR"), keep_existing_ids_if_derived_from_base_id:bool=False, remove_point_suffix:bool=False, strip_gene_tag:bool|str|tuple[str, ...]|list[str]=False, keep_subfeature_numbers:bool=False, cds_segment_ids:bool=False, prefix:str="", suffix:str="", spacer:int=100, sep:str="_", g_id_digits:int=5, t_id_digits:int=3, correspondences:bool=False, correspondences_output_dir:str | None = None, correspondences_extension=".tsv", correspondences_filename:str | None = None, correspondences_use_annot_dir:bool=False, correspondences_subfolder:bool=False, correspondences_subfolder_name:str="out_gffs", correspondences_filepath:str | None = None, old_id_names:Literal["alias", "keep"]="alias", quiet:bool=False,`
       - `def _relink_parents(self, ids_before:list):`
       - `def _move_stale_names_to_aliases(self):`
       - `def move(f):`
@@ -142,6 +151,7 @@
       - `def remove_missing_genes_in_overlaps(self, quiet:bool=True):`
       - `def remove_duplicate_transcripts(self, quiet:bool=False):`
       - `def make_alternative_genes_into_transcripts(self, quiet:bool=False):`
+      - `def find(x: str) -> str:`
       - `def _repoint_atypical_parents(self, merged_into:dict[str, str]):`
       - `def final(i):`
       - `def remove_genes_with_small_CDSs(self, CDS_threshold:int=200, quiet:bool=False):`
@@ -181,7 +191,7 @@
       - `def __str__(self):`
     - conf.py
     - equivalence.py
-      - `def pairwise_orthology(annot1_name:str, annot2_name: str, annot1_file: str, annot2_file: str, genome1: Genome, genome2: Genome, working_directory: Path, num_threads: int, types: str, evalue:float=0.00001, coverage:float=30, max_hsps:int=1, copies:bool=True, synteny:bool=False, skip_liftoff:bool=False, skip_lifton:bool=False, skip_mcscan:bool=False, skip_blasts:bool=False, pairwise_orthofinder:bool=False, skip_orthofinder:bool=False, strip_gene_tags:bool=False, quiet:bool=True):`
+      - `def pairwise_orthology(annot1_name:str, annot2_name: str, annot1_file: str, annot2_file: str, genome1: Genome, genome2: Genome, working_directory: Path, num_threads: int, types: str, evalue:float=0.00001, coverage:float=30, max_hsps:int=1, copies:bool=True, synteny:bool=False, skip_liftoff:bool=False, skip_lifton:bool=False, skip_mcscan:bool=False, skip_blasts:bool=False, pairwise_orthofinder:bool=False, skip_orthofinder:bool=False, strip_gene_tags:bool|str|tuple[str, ...]|list[str]=False, quiet:bool=True):`
       - `class Equivalence():`
       - `def __init__(self, id_, type_, target_annotation, species, score:str="", evalue:str|None=None, reliability:str="NA"):`
       - `def _rank(self):`
@@ -206,6 +216,13 @@
     - feature.py
       - `def _is_default_identity_order(order) -> bool:`
       - `def merge_identity_and_misc(identity: list[tuple[str, str]], misc: list[str] | None, order: tuple | None) -> list[str]:`
+      - `class _GenomeContext:`
+      - `def __init__(self, genome: Genome | None = None, hard_genome: Genome | None = None):`
+      - `def __deepcopy__(self, memo):`
+      - `def __getstate__(self):`
+      - `def __setstate__(self, state):`
+      - `def _iter_slots(cls: type):`
+      - `def _values_identical(a, b) -> bool:`
       - `class Feature():`
       - `def __init__(self, feature_id:str, ch:str, source:str, feature:str, strand:str, start:int, end:int, score:str, parents:list[str]=[], attributes:dict=`
       - `def update_numbering(self, original:bool=False):`
@@ -240,12 +257,16 @@
       - `def equal_coordinates(self, other):`
       - `def __lt__(self, other):`
       - `def __le__(self, other):`
+      - `def __gt__(self, other):`
+      - `def __ge__(self, other):`
       - `def longer(self, other:Feature):`
       - `def identical(self, other:Feature) -> bool:`
       - `def overlap(self, other:Feature) -> tuple[bool, int]:`
       - `def compare_blast_hits(self, other:Feature, source_priority:list):`
       - `def quality(self) -> FeatureQuality:`
       - `def _genome_slice(self, genome, genome_label: str = "genome") -> str | None:`
+      - `def _genome(self) -> Genome | None:`
+      - `def _hard_genome(self) -> Genome | None:`
       - `def seq(self) -> str:`
       - `def hard_seq(self) -> str:`
       - `def seqs(self) -> list[str]:`
@@ -254,7 +275,7 @@
       - `class Gene(Feature):`
       - `def __init__(self, pseudogene:bool, transposable:bool, feature_id:str, ch:str, source:str, feature:str, strand:str, start:int, end:int, score:str, parents:list[str]=[], attributes:dict=`
       - `def update(self, quiet:bool=False):`
-      - `def rename(self, count:int, sep:str="_", digits:int=5, prefix:str="", suffix:str="", base_id_as_id:bool=False, remove_point_suffix:bool=False, chrom_label:str=""):`
+      - `def rename(self, count:int, sep:str="_", digits:int=5, prefix:str="", suffix:str="", base_id_as_id:bool|str|tuple[str, ...]|list[str]=False, remove_point_suffix:bool=False, chrom_label:str=""):`
       - `def sort_transcripts(self):`
       - `def homogenise_exon_scores(self):`
       - `def clear_UTRs(self):`
@@ -275,6 +296,7 @@
       - `def __str__(self):`
       - `def overlaps(self) -> dict[str, list[OverlapHit]]:`
       - `def synteny(self) -> GeneSynteny:`
+      - `def _strip_gene_tag(cls, gene_id: str, tags: bool | str | tuple[str, ...] | list[str] = True) -> str:`
       - `def base_id(self) -> str:`
       - `def alternative_transcript_rescue(self) -> list:`
     - genome.py
@@ -413,6 +435,7 @@
       - `def five_prime_UTR_seq(self) -> str:`
       - `def three_prime_UTR_seq(self) -> str:`
       - `def generate_protein(`
+      - `def _trim_tail(bases: int):`
       - `def _apply_transl_except(self, protein_seq:str, segments:list[tuple[int, int]], untranslated_3p:int) -> tuple[str, list[tuple[int, int]], tuple[tuple[int, int, str], ...], int]:`
       - `def _junction_shifts(self, working_segs:list[Feature], dropped_bases:dict[int, int], protein_start:int, protein_end:int) -> tuple[int, ...]:`
       - `def clear_protein(self):`
@@ -495,6 +518,8 @@
         - `def unique_promoters(self, used_id: str = "promoter", promoter_size: int | None = None, promoter_type: str | None = None, use_name_not_id: bool = False, filepath: str | None = None, output_dir: str | None = None, filename: str | None = None, use_annot_dir: bool = False, subfolder: bool = False, subfolder_name: str = "features", extension=".fasta", quiet: bool = False):`
         - `def for_dapseq(self, genome: Genome, genome_output_dir: str | None = None, gff_output_dir: str | None = None, genome_filepath: str | None = None, genome_filename: str | None = None, use_genome_dir: bool = False, genome_subfolder: bool = False, genome_subfolder_name: str = "out_genomes", genome_extension:str=".fasta", gff_filepath: str | None = None, gff_filename: str | None = None, use_annot_dir: bool = False, gff_subfolder: bool = False, gff_subfolder_name: str = "out_gffs", gff_extension:str=".gff3", gff_use_name_not_id:bool = False, skip_atypical_fts: bool = True, main_only: bool = False, UTRs: bool = False, exclude_non_coding: bool = False, genome_keep_description: bool = True,`
         - `def gff(self,`
+        - `def _print_with_parents(ft, parents, **kwargs):`
+        - `def _print_child(ft, parent_id=None):`
         - `def write_atypical_group(root, write=True):`
         - `def write_atypical_of(g, gene_written=True):`
         - `def _place_atypical_features(self):`
@@ -503,7 +528,9 @@
         - `def transcript_list(self, use_name_not_id: bool = False, filepath: str | None = None, output_dir: str | None = None, filename: str | None = None, use_annot_dir: bool = False, subfolder: bool = False, subfolder_name: str = "lists", extension=".txt", lengths: bool = False, coordinates: bool = False, chromosomes: bool = False, coding_info: bool = False, skip_coding: bool = False, skip_non_coding: bool = False, sep: str = "\t", skip_pseudogenes: bool = False, skip_transposables: bool = False, gene_symbols: bool = False, include_header: bool = True, quiet:bool=False, only_main: bool = False, gene_id: bool = False,`
       - motifs.py
         - `class AnnotationMotifs (AnnotationComponent):`
-        - `def find_and_plot(self, query_genes:list[str], motif:str, motif_length:int, glistname:str, tf_motif_tag:str, backlist:list[str]=[], backlistname:str="", filepath: str | None = None, output_dir: str | None = None, filename: str | None = None, subfolder_name: str = "motifs", subfolder: bool = False, use_annot_dir: bool = False, quiet:bool=False):`
+        - `def _motif_genomic_coords(promoter, m_start: int, m_end: int, same_orientation: bool) -> tuple[int, int]:`
+        - `def _resolve_motif_outputs(`
+        - `def find_and_plot(self, query_genes:list[str], motif:str, motif_length:int, glistname:str, tf_motif_tag:str, backlist:list[str] | None = None, backlistname:str="", filepath: str | None = None, output_dir: str | None = None, filename: str | None = None, subfolder_name: str = "motifs", subfolder: bool = False, use_annot_dir: bool = False, quiet:bool=False):`
       - overlaps.py
         - `class AnnotationOverlaps(AnnotationComponent):`
         - `def __init__(self, annotation:Annotation):`
@@ -513,7 +540,7 @@
         - `def add_qualitative_info(self, quiet:bool=True):`
         - `def clear_with_selected_CDSs(self):`
         - `def clear_with_selected_exons(self):`
-        - `def export(self, filepath: str | None = None, output_dir: str | None = None, filename: str | None = None, subfolder_name: str = "overlaps", subfolder: bool = False, save_csv: bool = False, use_annot_dir: bool = False, overlap_threshold: int = 6, verbose: bool = True, synteny: bool = False, NAs: bool = True, export_self: bool = False, quiet: bool = False, copies_info: bool = False, sep: str = "\t", extension: str = "", use_name_not_id: bool = False,`
+        - `def export(self, filepath: str | None = None, output_dir: str | None = None, filename: str | None = None, subfolder_name: str = "overlaps", subfolder: bool = False, save_csv: bool = False, use_annot_dir: bool = False, overlap_threshold: int = 6, verbose: bool = True, synteny: bool = False, NAs: bool = True, export_self: bool = False, quiet: bool = False, copies_info: bool = False, include_duplicates: bool = False, sep: str = "\t", extension: str = "", use_name_not_id: bool = False,`
       - redundancy.py
         - `class AnnotationRedundancy(AnnotationComponent):`
         - `def __init__(self, annotation: Annotation):`
@@ -571,7 +598,7 @@
         - `def gene_count(self):`
         - `def get_contig_stats(self) -> list[dict]:`
         - `def sort_key(item):`
-        - `def update(self, output_dir: str | None = None, use_annot_dir: bool = False, subfolder: bool = False, subfolder_name: str = "stats", export:bool=False, max_x:int|None=None, quiet:bool=True,`
+        - `def update(self, output_dir: str | None = None, use_annot_dir: bool = False, subfolder: bool = False, subfolder_name: str = "stats", export:bool=False, plots:bool=True, max_x:int|None=None, quiet:bool=True,`
       - __init__.py
     - **cli/**
       - extract.py
@@ -585,6 +612,7 @@
       - merge.py
         - `def main(`
       - motif_search.py
+        - `def _read_gene_list(path: str, header: bool = False) -> list[str]:`
         - `def main(`
       - orthology.py
         - `def parse_score_column(score_str):`
@@ -651,12 +679,33 @@
         - `def main(`
       - utils.py
         - `def split_callback(value: Union[str, Sequence[str], None]) -> List[str]:`
+        - `def _show_full_help(ctx, param, value: bool) -> None:`
+        - `def _make_full_help_option(*, hidden: bool, help_text: str) -> typer.core.TyperOption:`
+        - `def _cmd(`
+        - `class AegisGroup(typer.core.TyperGroup):`
+        - `def __init__(self, *args, **kwargs):`
+        - `def get_params(self, ctx):`
+        - `class AegisCommand(typer.core.TyperCommand):`
+        - `def __init__(self, *args, **kwargs):`
+        - `def _hidden_panel_counts(self) -> list[tuple[str, int]]:`
+        - `def _get_full_help_option(self) -> typer.core.TyperOption:`
+        - `def get_params(self, ctx):`
+        - `def format_help(self, ctx, formatter) -> None:`
+        - `def make_aegis_command(advanced_panels: Sequence[str] = ()) -> type[AegisCommand]:`
+        - `def aegis_command(`
+        - `def decorator(func):`
+        - `def strip_bio_extension(name: str, extensions: tuple[str, ...] = BIO_EXTENSIONS) -> tuple[str, str]:`
+        - `def derive_bio_name(filepath: str, extensions: tuple[str, ...] = BIO_EXTENSIONS) -> str:`
+        - `def resolve_bio_name(`
+        - `def _disambiguate_names(`
+        - `def resolve_unique_names(`
         - `def detect_file_type(filepath: str) -> str:`
         - `def apply_organelle_chroms(annotations: Sequence[Annotation], mitochondria_chroms: Sequence[str], chloroplast_chroms: Sequence[str]) -> None:`
         - `def warn_organelle_genetic_codes(annotation: Annotation, show_name: bool = False) -> None:`
         - `def taxonomy_callback(value: str) -> str:`
         - `def genetic_code_callback(value: Optional[int]) -> Optional[int]:`
       - __init__.py
+        - `def _register_command(func, **kwargs):`
         - `def _version_callback(value: bool):`
         - `def _main(`
       - __main__.py
@@ -681,7 +730,8 @@
         - `def choose_orf(orfs: list[tuple[str, int, int]], mode: Literal["longest", "earliest"]="longest") -> tuple[str, int, int]:`
         - `def trim_surplus(`
         - `def sort_and_update_genes(chrom:str, genes_dict:dict[str, Gene]) -> tuple[str, dict[str, Gene]]:`
-        - `def export_group_equivalences(annotations:list[Annotation], output_folder:str|Path, group_tag:str="", synteny:bool=False, overlap_threshold:int=6, verbose:bool=True, clear_overlaps:bool=False, include_NAs:bool=False, output_also_single_files:bool=False, quiet:bool=False):`
+        - `def _duplicate_overlap_rows(df: pd.DataFrame) -> pd.DataFrame:`
+        - `def export_group_equivalences(annotations:list[Annotation], output_folder:str|Path, group_tag:str="", synteny:bool=False, overlap_threshold:int=6, verbose:bool=True, clear_overlaps:bool=False, include_NAs:bool=False, output_also_single_files:bool=False, include_duplicates:bool=False, quiet:bool=False):`
       - gtf_gff.py
         - `def extra_attributes(parsed: dict) -> list[str]:`
         - `def gff3_escape(value: str) -> str:`
@@ -906,6 +956,7 @@
       - `class TestAnnotationRemoveTranscripts:`
       - `def test_remove_transcript_by_id(self, multi_gene_gff3_file):`
       - `def test_remove_nonexistent_transcript_warns(self, multi_gene_gff3_file):`
+      - `def test_remove_main_transcript_updates_gene_and_cleans_utr_parents(self, tmp_path):`
       - `class TestAnnotationRemoveTranscriptsWithNoExons:`
       - `def test_removes_exon_less_transcript(self, sample_gff3_file):`
       - `class TestAnnotationRemoveExonsWithUnmatchedStrand:`
@@ -979,6 +1030,7 @@
       - `def test_rename_updates_transcript_chromosome(self, multi_gene_gff3_file):`
       - `def test_rename_nonexistent_chrom_is_noop(self, multi_gene_gff3_file):`
       - `def test_rename_sets_confrenamed(self, multi_gene_gff3_file):`
+      - `def test_rename_updates_caches_mirnas_circular_and_header(self, tmp_path):`
       - `class TestFeatureTagsRoundTrip:`
       - `def _reload(annot, tmp_path):`
       - `def test_combined_is_a_feature_tag(self, multi_gene_gff3_file, tmp_path):`
@@ -998,6 +1050,7 @@
       - `def test_remove_noncoding_gene(self, rich_gff3_file):`
       - `class TestAnnotationRemoveCodingGenes:`
       - `def test_remove_coding_gene(self, rich_gff3_file):`
+      - `def test_mixed_gene_filters_clean_parents_atypicals_and_preserve_pure_genes(self, tmp_path):`
       - `class TestAnnotationRemovePseudogenes:`
       - `def test_remove_pseudogenes(self, pseudogene_gff3_file, rich_gff3_file, tmp_path):`
       - `def test_remove_non_pseudogenes(self, pseudogene_gff3_file, rich_gff3_file, tmp_path):`
@@ -1049,6 +1102,7 @@
       - `def test_pseudotranscript_has_three_exons(self, pseudogene_gff3_file):`
       - `def test_pseudotranscript_not_coding(self, pseudogene_gff3_file):`
       - `def test_pseudotranscript_exon_coordinates(self, pseudogene_gff3_file):`
+      - `def test_pseudotranscript_ids_do_not_collide(self, tmp_path):`
       - `class TestCollapseSettingsPersist:`
       - `def _exons(annot):`
       - `def test_update_keeps_models_uncollapsed(self, exons_to_collapse_gff3_file):`
@@ -1127,6 +1181,7 @@
       - `def test_transcripts_to_combine(self, transcripts_to_combine_gff3_file, transcripts_to_combine_fasta_file):`
       - `class TestCDSReformatting:`
       - `def test_cds_reformatting(self, multiple_isoforms_gff3_file):`
+      - `def test_CDS_segment_to_CDS_ids_preserves_shared_ids_without_override(self, tmp_path):`
       - `class TestSynteny:`
       - `def test_synteny(self, synteny_before_liftover_gff3_file, synteny_after_liftover_gff3_file):`
       - `class TestSubset:`
@@ -1158,6 +1213,7 @@
       - `def _ids(annot):`
       - `def test_unambiguous_numbers_are_kept(self, tmp_path):`
       - `def test_ambiguous_numbers_are_renumbered(self, tmp_path):`
+      - `def test_unseparated_transcript_digits_are_numbered_sequentially(self, tmp_path):`
       - `class TestAnnotationUTRIdentity:`
       - `def _utrs(self, tmp_path, utr_lines=""):`
       - `def test_read_UTRs_keep_their_ids_and_attributes(self, tmp_path):`
@@ -1260,12 +1316,35 @@
       - `def test_codon_away_from_CDS_is_not_incorporated(self, tmp_path):`
       - `def test_codons_without_CDS_rows_are_ignored(self, tmp_path):`
       - `def test_codon_with_unknown_parent(self, tmp_path):`
+      - `class TestRemoveChromosomesFromHeader:`
+      - `def test_preserves_directives_and_matches_exact_seqid(self, tmp_path):`
+      - `class TestAddBlastHits:`
+      - `def test_propagates_hits_to_equivalent_proteins_and_validates_mode(self, tmp_path):`
+      - `class TestPartialGenomeAndTranslTable:`
+      - `def test_generate_promoters_and_rework_CDSs_skip_missing_contigs_and_use_cds_transl_table(self, tmp_path):`
+      - `class TestMakeAlternativeGenesIntoTranscripts:`
+      - `def test_transitive_overlap_chain_preserves_all_transcripts(self, tmp_path):`
+      - `class TestAnnotationRelease:`
+      - `def test_release_writes_named_gff3_not_hidden_dotfile(self, tmp_path):`
+      - `class TestRenameIdsBugFixes:`
+      - `def test_cds_segment_ids_without_cds_in_features_renames_segments(self, tmp_path):`
+      - `def test_remove_point_suffix_and_strip_gene_tag_do_not_overwrite_colliding_genes(self, tmp_path):`
+      - `class TestOriginalIdSemantics:`
+      - `def test_synthetic_ids_have_none_original_id(self, tmp_path):`
+      - `def test_deduplicated_repeats_and_self_parented_keep_file_original_id(self, tmp_path):`
+      - `def test_cds_original_id_requires_all_segments_to_share_one(self, tmp_path):`
+      - `def test_gtf_subfeatures_have_none_original_id(self, tmp_path):`
+      - `def test_strip_gene_tag_explicit_and_separated_in_rename_ids(self, tmp_path):`
     - test_cli_extract.py
       - `def test_extract_cli_smoke(test_data_dir, tmp_path, feature_type, extra_args):`
       - `def test_extract_cli_validation_errors(test_data_dir, tmp_path):`
       - `def test_extract_cli_infer_missing_cdss_smoke(tmp_path):`
       - `def test_extract_warns_about_the_organelle_genetic_code_smoke(tmp_path):`
       - `def test_extract_cli_internal_stops(tmp_path, internal_stops, keep_stop, expected):`
+      - `def test_extract_cli_multiple_modes(tmp_path):`
+      - `def test_extract_cli_output_template_disambiguation(tmp_path):`
+      - `def test_extract_cli_biotypes_applies_to_all_features(tmp_path):`
+      - `def headers(name: str) -> list[str]:`
     - test_cli_filter.py
       - `def test_filter_smoke(rich_gff3_file, tmp_path):`
       - `def test_filter_conflicting_options(rich_gff3_file, tmp_path):`
@@ -1278,6 +1357,46 @@
       - `def test_list_transcripts_with_gene_id(test_data_dir, tmp_path):`
       - `def test_list_dynamic_template_expansion(test_data_dir, tmp_path):`
       - `def test_list_genes_length_type_smoke(tmp_path):`
+      - `def test_list_validation_errors(test_data_dir, tmp_path, subcmd):`
+    - test_cli_merge.py
+      - `def test_merge_quiet_and_no_skip_renaming(tmp_path):`
+      - `def test_merge_disambiguates_duplicate_annotation_basenames(tmp_path):`
+    - test_cli_orthology.py
+      - `class TestGetTieredCardinality:`
+      - `def test_basic_cardinalities_and_name_order_symmetry(self):`
+      - `def test_reversed_direction_flips_1N_and_N1_symmetrically(self):`
+      - `class TestZeroHitOrthologySchema:`
+      - `def _setup_non_overlapping_same_genome(self, tmp_path):`
+      - `def test_zero_hit_schema_consistency(self, tmp_path):`
+      - `class TestMcscanGtfBedPreparation:`
+      - `def test_gtf_coding_transcripts_standardised_to_mRNA_for_mcscan(self, tmp_path, monkeypatch):`
+      - `def fake_run_command(cwd, cmd):`
+      - `class TestOrthologyNameDisambiguation:`
+      - `def _write_annot(self, path, gid, start=1, end=156):`
+      - `def test_duplicate_annotation_and_distinct_genome_basenames_disambiguated(self, tmp_path, monkeypatch):`
+      - `def fake_pairwise(**kwargs):`
+      - `def test_shared_and_distinct_genomes_with_same_basename(self, tmp_path, monkeypatch):`
+      - `def fake_pairwise(**kwargs):`
+      - `def test_conflicting_explicit_tags_for_same_genome_file_rejected(self, tmp_path):`
+    - test_cli_overlap.py
+      - `def _write_simple_gff(path, genes):`
+      - `class TestExportGroupEquivalences:`
+      - `def test_three_annotations_with_non_first_reference(self, tmp_path):`
+      - `def test_genome_name_used_in_filename_and_equality(self, tmp_path):`
+      - `def test_three_annotations_no_reference_deduplicates_pairs(self, tmp_path):`
+      - `def test_three_annotations_no_reference_include_duplicates(self, tmp_path):`
+      - `def test_two_annotations_and_reference_include_duplicates(self, tmp_path):`
+      - `class TestOverlapCLI:`
+      - `def test_original_annotation_files_reports_synteny_conserved(self, tmp_path):`
+      - `def test_reference_annotation_accepts_basename(self, tmp_path):`
+      - `def test_reference_annotation_rejects_ambiguous_basename(self, tmp_path):`
+      - `def test_duplicate_annotation_basenames_disambiguated(self, tmp_path):`
+      - `def test_duplicate_explicit_annotation_names_disambiguated(self, tmp_path):`
+      - `def test_cli_three_annotations_default_vs_include_duplicates(self, tmp_path):`
+      - `def test_cli_self_overlap_default_vs_include_duplicates(self, tmp_path):`
+      - `def test_cli_quiet_suppresses_overlap_output(self, tmp_path):`
+    - test_cli_prune.py
+      - `def test_prune_keep_gene_and_transcript(tmp_path):`
     - test_cli_rename.py
       - `def test_rename_prefix_labels_organelle_genes_smoke(tmp_path):`
     - test_cli_split.py
@@ -1288,9 +1407,12 @@
       - `def test_split_coupled_genome_and_annotation_smoke(populus_test_files, tmp_path):`
       - `def test_split_with_regex_smoke(populus_test_files, tmp_path):`
       - `def test_split_by_chromosome_sends_listed_organelles_to_other_smoke(tmp_path):`
+      - `def test_split_paired_output_file_extensions(tmp_path):`
+      - `def test_split_write_empty_other_only_for_other_and_creates_fasta(tmp_path):`
     - test_cli_subset.py
       - `def test_cli_subset_gene_cap_smoke(test_data_dir, tmp_path):`
       - `def test_cli_subset_chr_cap_smoke(test_data_dir, tmp_path):`
+      - `def test_cli_subset_paired_output_file_extensions(tmp_path):`
     - test_cli_suite.py
       - `def test_suite_panel_orders_all_tools():`
       - `def test_suite_exec_panel_quiet_before_verbose():`
@@ -1306,6 +1428,12 @@
       - `def test_extract_panel_order():`
       - `def test_summary_reference_aliases():`
       - `def test_tidy_coords_panel():`
+      - `def test_no_args_displays_basic_help_for_all_commands():`
+      - `def test_progressive_help_hides_advanced_panels_and_expands_on_full_help():`
+      - `def test_tidy_full_help_preserves_permanently_hidden_flags():`
+      - `def test_concise_commands_accept_full_help_as_hidden_alias():`
+      - `def test_standalone_module_app_matches_progressive_help():`
+      - `def test_cli_subcommands_preserve_utrs_on_export(tmp_path):`
     - test_cli_summary.py
       - `def test_cli_summary_single_annot_smoke(test_data_dir, tmp_path):`
       - `def test_cli_summary_with_genome_smoke(test_data_dir, tmp_path):`
@@ -1316,12 +1444,19 @@
       - `def test_cli_summary_help_text():`
       - `def test_cli_summary_all_flag(test_data_dir, tmp_path):`
       - `def test_cli_summary_initiator_methionine(test_data_dir, tmp_path):`
+      - `def test_cli_summary_multi_genome_translates_all_annotations(tmp_path):`
+      - `def test_cli_summary_csv_export_uses_comma_delimiter_and_quoting(tmp_path):`
+      - `def test_cli_summary_plots_flag_controls_plot_export(tmp_path):`
+      - `def test_cli_summary_disambiguates_duplicate_annotation_and_genome_names(tmp_path):`
     - test_cli_summary_genome.py
       - `def test_cli_summary_genome_smoke(test_data_dir):`
       - `def test_cli_summary_genome_export(test_data_dir, tmp_path):`
       - `def test_cli_summary_genome_synonym_pairing(tmp_path):`
       - `def test_cli_summary_genome_ref_and_no_seq_options(tmp_path):`
       - `def test_cli_summary_genome_soft_masked(tmp_path):`
+      - `def test_cli_summary_genome_duplicate_filenames_disambiguated(tmp_path):`
+      - `def test_cli_summary_genome_duplicate_collision_with_existing_suffix(tmp_path):`
+      - `def test_cli_summary_genome_csv_quotes_commas(tmp_path):`
     - test_cli_tidy.py
       - `def test_tidy_rework_cds_requires_genome(tmp_path):`
       - `def test_tidy_cli_smoke(tmp_path):`
@@ -1329,6 +1464,9 @@
       - `def test_tidy_names_derived_UTRs_smoke(tmp_path):`
       - `def test_tidy_cli_validation_errors(tmp_path):`
       - `def test_tidy_rename_subfeature_ids_smoke(tmp_path):`
+    - test_cli_tidy_genome.py
+      - `def test_tidy_genome_paired_output_file_extensions(tmp_path):`
+      - `def test_tidy_genome_rename_map_blanks_comments_and_quiet(tmp_path):`
     - test_cli_utils.py
       - `def test_split_callback_string_comma():`
       - `def test_split_callback_single_string():`
@@ -1340,6 +1478,10 @@
       - `def test_warn_organelle_genetic_codes_names_the_tables(tmp_path, capsys):`
       - `def test_warn_organelle_genetic_codes_follows_the_taxonomy_and_lists(tmp_path, capsys):`
       - `def test_warn_organelle_genetic_codes_is_silent_without_organelles(tmp_path, capsys):`
+      - `def test_derive_and_resolve_bio_name():`
+      - `def test_resolve_unique_names_disambiguation_rules(tmp_path, capsys):`
+      - `def test_resolve_unique_names_validation():`
+      - `def test_resolve_unique_names_share_by_file(tmp_path):`
     - test_equivalence.py
       - `class TestRoundEvalue:`
       - `def test_small_evalue(self):`
@@ -1374,6 +1516,7 @@
       - `class TestReciprocalOverlapEquivalences:`
       - `def write(self, path, rows):`
       - `def test_synteny_of_both_lifted_directions(self, tmp_path):`
+      - `def test_native_gene_id_B_extra_copy_not_stripped(self, tmp_path):`
       - `class TestMergeScoreStrings:`
       - `def test_identical_scores_are_kept(self):`
       - `def test_each_direction_keeps_its_own_modifiers(self):`
@@ -1386,6 +1529,13 @@
       - `def test_partial_rbbh_is_kept_as_lower(self):`
       - `def test_identity_does_not_affect_rbbh(self):`
       - `def test_partial_rbbh_does_not_change_high(self):`
+      - `class TestEquivalenceRanking:`
+      - `def test_na_evalue_does_not_break_tiebreakers(self):`
+      - `def test_missing_aegis_score_sorts_after_valid_scores(self):`
+      - `class TestBlastEquivalenceKeys:`
+      - `def test_directed_tuple_keys_avoid_shared_and_hyphen_collisions(self, tmp_path):`
+      - `class TestPairwiseOrthologySyntenyStripTags:`
+      - `def test_synteny_conserved_when_strip_gene_tags_enabled(self, tmp_path):`
     - test_example_proteins.py
       - `def generated_proteins(example: str) -> dict[str, Protein]:`
       - `def expected_proteins(example: str) -> dict[str, str]:`
@@ -1397,6 +1547,10 @@
       - `def test_exported_CDS_with_a_stop_completed_by_polyadenylation(tmp_path, strip_stop, length, end):`
       - `def _rebuild(genome_seq: str, header: str, stop_stripped: bool) -> str:`
       - `def test_CDS_headers_locate_their_sequence(tmp_path, example, protein_oriented, strip_stop):`
+    - test_export_gff_dapseq.py
+      - `def _parse_ids_and_parents(gff_path):`
+      - `def test_export_gff_main_only_has_no_dangling_parents_and_preserves_in_memory_parents(`
+      - `def test_for_dapseq_handles_already_dapfit_genome_and_exclude_non_coding(tmp_path):`
     - test_export_promoters.py
       - `def _records(path):`
       - `def _load(test_data_dir):`
@@ -1416,6 +1570,7 @@
       - `def test_id_number_extraction(self, make_feature):`
       - `def test_id_number_no_digits(self, make_feature):`
       - `def test_dict_and_list_attributes(self, make_feature):`
+      - `def test_string_identity_attributes_normalized_to_list(self, make_feature):`
       - `def test_misc_attributes_collected(self, make_feature):`
       - `def test_derived_state_attributes_not_read(self, make_feature):`
       - `class TestFeatureMethods:`
@@ -1433,6 +1588,8 @@
       - `def test_not_equal_coordinates_different_chr(self, make_feature):`
       - `def test_equal_sequence_location(self, make_feature):`
       - `def test_not_equal_sequence_different_strand(self, make_feature):`
+      - `def test_colocated_ordering_is_consistent_and_hashable(self, make_exon):`
+      - `def test_identical_checks_mro_slots_and_nested_containers(self, make_feature, make_exon, make_gene, make_transcript, make_CDS, make_CDS_segment):`
       - `class TestFeaturePrintGff:`
       - `def test_clean_keeps_translation_attributes_on_CDS_rows(self, make_feature):`
       - `def test_clean_drops_everything_on_other_rows(self, make_feature):`
@@ -1442,6 +1599,9 @@
       - `def test_transcript_attributes(self, make_transcript):`
       - `def test_CDS_attributes(self, make_CDS):`
       - `def test_gene_gff_with_extra_attributes(self, make_gene):`
+      - `def test_calculate_masking_case_insensitive_and_zero_size(self, make_feature, monkeypatch):`
+      - `class DummyScaffold:`
+      - `class DummyGenome:`
     - test_gene.py
       - `class TestGeneInit:`
       - `def test_inherits_feature_properties(self, make_gene):`
@@ -1456,11 +1616,12 @@
       - `def test_rename_custom_digits(self, make_gene):`
       - `def test_rename_no_prefix_does_not_change_id(self, make_gene):`
       - `def test_rename_remove_point_suffix(self, make_gene):`
+      - `def test_rename_exons_and_utrs_unstranded_starts_at_one(self, make_gene, make_transcript, make_exon, make_CDS):`
+      - `def test_update_generated_exons_keeps_sibling_ids_and_survives_rename(self, make_gene, make_transcript, make_exon, make_CDS_segment):`
       - `class TestGeneObtainBaseId:`
-      - `def test_base_id_strips_gene_prefix(self, make_gene):`
-      - `def test_base_id_with_gene_suffix(self, make_gene):`
-      - `def test_base_id_no_gene_in_name(self, make_gene):`
+      - `def test_base_id_only_strips_separated_gene_tag(self, make_gene, gene_id, expected):`
       - `def test_base_id_original_flag(self, make_gene):`
+      - `def test_rename_strip_gene_tag_modes(self, make_gene):`
       - `class TestGeneSortTranscripts:`
       - `def test_sort_by_start(self, make_gene, make_transcript):`
       - `class TestGeneClearUTRs:`
@@ -1510,6 +1671,8 @@
       - `def test_renaming_keeps_input_id_in_description(self):`
       - `def test_renaming_without_description(self):`
       - `def test_renaming_only_replaces_a_whole_id(self):`
+      - `def test_renamed_two_or_three_digit_scaffolds_stay_scaffolds(self, name):`
+      - `def test_update_resets_stale_flags_on_rename(self):`
       - `class TestClassifyCompartment:`
       - `def test_user_lists_come_first(self):`
       - `def test_user_lists_apply_without_auto_detection(self):`
@@ -1521,6 +1684,7 @@
       - `def test_update(self, sample_fasta_file):`
       - `def test_remove_features(self, sample_fasta_file):`
       - `def test_subset(self, sample_fasta_file):`
+      - `def test_subset_cap_exceeding_scaffolds_quiet(self, sample_fasta_file):`
       - `def test_copy(self, sample_fasta_file):`
       - `def test_get_stats(self, sample_fasta_file):`
       - `def test_stats_property(self, sample_fasta_file):`
@@ -1544,6 +1708,7 @@
       - `def test_several_unknown_chromosomes_get_scaffold_names(self, tmp_path):`
       - `def test_chromosome_numbered_0_keeps_chr00(self, tmp_path):`
       - `def test_dapfit_genome_with_chr00_is_unchanged(self, tmp_path, capsys):`
+      - `def test_genome_dapfit_rejects_non_digit_chr_names(self, tmp_path, name):`
       - `def test_reloaded_dap_exports_keep_classification(self, tmp_path, fasta_text, remove_00):`
       - `def test_reloaded_dap_genome_reads_input_ids_of_dap_names_only(self, tmp_path):`
       - `def test_dapmod_is_read_from_the_file_name_only(self, tmp_path):`
@@ -1642,6 +1807,7 @@
       - `def test_gtf_round_trip_puts_names_on_their_own_level(self, tmp_path):`
       - `def test_transcript_name_kept_without_transcript_lines(self, tmp_path):`
       - `def test_gtf_to_gff3_keeps_escaped_name(self, tmp_path):`
+      - `def test_detect_gtf_with_equals_in_quoted_value(self, tmp_path):`
     - test_gff_attributes.py
       - `def _gene(gene_id, start, gene_attributes, feature="gene"):`
       - `def _write(tmp_path, *genes, name="in.gff3"):`
@@ -1740,6 +1906,7 @@
       - `def test_gff3_gz_support(tmp_path):`
       - `def test_gtf_gz_support(tmp_path):`
       - `def test_fasta_gz_support(tmp_path):`
+      - `def test_open_file_gz_text_modes(tmp_path):`
     - test_hits.py
       - `class TestBlastHit:`
       - `def test_init(self):`
@@ -1752,6 +1919,7 @@
       - `def test_zero_cds_overlap(self):`
       - `def test_zero_exon_overlap(self):`
       - `def test_metadata_fields(self):`
+      - `def test_all_slots_initialized(self):`
     - test_load_warnings.py
       - `def write(tmp_path, rows, name="in.gff3"):`
       - `def genes(annot):`
@@ -1938,6 +2106,7 @@
       - `def test_identical_features(self, create_test_feature):`
       - `def test_covered_length(intervals, expected):`
       - `def test_trim_3p_bases(segments, bases, strand, expected):`
+      - `def test_pie_chart_interpolated_hsl_colors(tmp_path):`
     - test_misc_features.py
       - `class TestProteinSize:`
       - `def test_size_excludes_only_the_terminal_stop(self, seq, size):`
@@ -1953,6 +2122,29 @@
       - `class TestPromoter:`
       - `def test_init(self):`
       - `def test_promoter_atg_type(self):`
+    - test_motifs.py
+      - `def _make_motif_annot(tmp_path, seq, gff_rows, promoter_size=200):`
+      - `def test_find_and_plot_handles_short_first_promoter_and_small_promoter_size(tmp_path):`
+      - `def test_find_and_plot_genomic_coordinates_both_strands_and_orientations(tmp_path):`
+      - `def test_find_and_plot_output_paths_never_overwrite_and_handle_tsv_and_backlist(tmp_path):`
+      - `def test_motif_cli_reads_single_column_gene_ids_without_sniffer_splitting(tmp_path):`
+    - test_multi_genome_isolation.py
+      - `def _write_fasta(path, records: dict[str, str]) -> str:`
+      - `def _write_gff(path, chrom: str, gene_id: str, tx_id: str, cds_id: str, exon1=(1, 12), exon2=(21, 32), strand="+") -> str:`
+      - `class TestMultiGenomeIsolation:`
+      - `def test_annotation_init_does_not_mutate_class_globals(self, tmp_path):`
+      - `def test_two_annotations_same_chrom_distinct_sequences(self, tmp_path):`
+      - `def test_two_annotations_disjoint_scaffolds_and_rework_cdss(self, tmp_path):`
+      - `def test_genome_none_annotation_never_slices_previous_genome(self, tmp_path):`
+      - `def test_hard_masked_genome_isolation(self, tmp_path):`
+      - `def test_dynamic_genome_reassignment(self, tmp_path):`
+      - `def test_copy_merge_pickle_and_identical(self, tmp_path):`
+      - `def test_sort_genes_multiprocess_keeps_genome_binding(self, tmp_path):`
+    - test_overlaps_components.py
+      - `def test_overlaps_clear_respects_keep_self_and_keep_other(test_data_dir):`
+      - `def test_overlaps_and_redundancy_guard_none_percents_on_exonless_and_noncoding(tmp_path):`
+      - `def test_overlaps_export_self_with_synteny_and_na_columns(test_data_dir):`
+      - `def test_overlaps_export_include_duplicates_self_and_other(tmp_path):`
     - test_parent_linking.py
       - `def write(tmp_path, name, rows, header=HEADER):`
       - `def models(annot):`
@@ -1964,6 +2156,8 @@
       - `def test_augustus_bare_gene_id_gff3(self, tmp_path):`
       - `def test_augustus_bare_transcript_id_gtf(self, tmp_path):`
       - `def test_gtf_subfeature_with_only_gene_id_joins_the_single_transcript(self, tmp_path):`
+      - `def test_gtf_non_transcript_rna_biotypes_stay_linked(self, tmp_path):`
+      - `def test_gtf_conversion_preserves_headers_feature_types_cds_ids_and_subfeature_attrs(self, tmp_path):`
       - `def test_processed_transcript_is_a_transcript(self, tmp_path):`
       - `def test_exact_repeat_of_a_gene_block_is_skipped(self, tmp_path):`
       - `def test_repeated_gene_id_with_different_line_is_still_kept(self, tmp_path):`
@@ -2004,10 +2198,12 @@
       - `def _bed(tmp_path, rows, name="peaks.bed"):`
       - `def _links(df):`
       - `def test_read_bed_converts_to_one_based(tmp_path):`
+      - `def test_detect_and_read_bed_and_narrowpeak_with_unprefixed_header(tmp_path):`
       - `def test_read_narrowpeak_uses_summit_offset(tmp_path):`
       - `def test_read_narrowpeak_missing_values_and_named_extra_columns(tmp_path):`
       - `def test_read_gem_narrowpeak_uses_event_position(tmp_path):`
       - `def test_read_gem_events_table(tmp_path):`
+      - `def test_read_gps_events_table_without_kmer_group(tmp_path):`
       - `def test_non_unique_names_get_peak_ids(tmp_path):`
       - `def test_nearest_gene(annotation, tmp_path):`
       - `def test_inside_feature_follows_the_strand(start, end, plus, minus):`
@@ -2029,6 +2225,9 @@
       - `def test_print_changes_handles_pairwise_decision_without_overlap(capsys):`
       - `def test_find_best_gene_model_skips_same_alt_transcript_group_after_group_pick():`
       - `def test_compete_within_alt_transcript_groups_removes_lower_score_despite_partial_cds_overlap():`
+    - test_redundancy_components.py
+      - `def test_add_better_ab_initio_models_picks_strongest_candidate(tmp_path):`
+      - `def test_remove_alternative_iterates_chromosomes_for_graphs_and_components(tmp_path):`
     - test_redundancy_intron_nested.py
       - `def _score11_hit(gene_id: str) -> OverlapHit:`
       - `def _build_gene(gene_id: str, cds_len: int, exon_len: int, remove: bool = False) -> Gene:`
@@ -2049,6 +2248,7 @@
       - `def test_cli_split_gwh(gwh_sample_files, tmp_path):`
       - `def test_cli_summary_gwh(gwh_sample_files, tmp_path):`
       - `def test_cli_tidy_genome_no_keep_description(gwh_sample_files, tmp_path):`
+      - `def test_gwh_rename_features_dap_updates_equivalences_and_aliases(tmp_path):`
     - test_standard_features.py
       - `def _write(tmp_path, text=MIXED):`
       - `def _types(path):`
@@ -2056,6 +2256,9 @@
       - `def test_tidy_keeps_gene_status_and_subfeature_types(tmp_path):`
       - `def test_tidy_filters_biotypes_before_standardising(tmp_path):`
       - `def test_without_the_option_types_are_kept(tmp_path):`
+    - test_stats_components.py
+      - `def test_calculate_transcript_masking_requires_hard_masked_genome(tmp_path):`
+      - `def test_contig_stats_ignores_out_of_bounds_intervals_and_update_counts_transcriptless_genes(tmp_path):`
     - test_subfeatures.py
       - `class TestCDS:`
       - `def test_init(self, make_CDS):`
@@ -2082,9 +2285,17 @@
       - `def test_cds_relative_coding_intervals_minus_strand(self, make_CDS, make_CDS_segment, monkeypatch):`
       - `class DummyScaffold:`
       - `class DummyGenome:`
+      - `def test_cds_relative_coding_intervals_slippage(self, make_CDS, make_CDS_segment, monkeypatch, strand, seq, segments, expected_intervals):`
+      - `class DummyScaffold:`
+      - `class DummyGenome:`
+      - `def test_cds_relative_coding_intervals_skips_upstream_slippage_segment(self, make_CDS, make_CDS_segment, monkeypatch):`
+      - `def test_circular_origin_spanning_seqs_and_strand_resolution(self, make_CDS, make_CDS_segment, monkeypatch):`
+      - `class CircularScaffold:`
+      - `class DummyGenome:`
       - `def test_id_number_follows_type_name(self, make_CDS, cds_id, expected):`
       - `def test_segments_share_the_CDS_id_when_renamed(self, make_CDS, make_CDS_segment):`
       - `def test_unique_segment_ids_are_padded(self, make_CDS, make_CDS_segment):`
+      - `def test_rename_unchanged_id_does_not_mark_renamed(self, make_CDS, make_CDS_segment):`
       - `def test_translation_attributes_read_from_segments(self, make_CDS, make_CDS_segment):`
       - `def test_translation_attributes_decoded(self, make_CDS, make_CDS_segment):`
       - `def test_unsupported_transl_table_ignored(self, make_CDS, make_CDS_segment):`
@@ -2110,6 +2321,9 @@
       - `def test_annotated_gap_is_positive_shift(self, make_CDS, make_CDS_segment, monkeypatch):`
       - `def test_shift_outside_ORF_not_reported(self, make_CDS, make_CDS_segment, monkeypatch):`
       - `def test_exception_reaches_protein(self, make_CDS, make_CDS_segment, monkeypatch):`
+      - `def test_one_bp_continuous_segment_after_leftover_preserves_frame(self, make_CDS, make_CDS_segment, monkeypatch):`
+      - `def test_dropped_leftover_spanning_one_bp_segment_keeps_segments_in_sync(self, make_CDS, make_CDS_segment, monkeypatch, strand, segments, expected_segments):`
+      - `def test_adjusted_shift_mode_start_trims_trailing_incomplete_codon_at_3p(self, make_CDS, make_CDS_segment, monkeypatch):`
       - `class TestCDSMissingPhases:`
       - `def _phases(make_CDS, make_CDS_segment, phases, strand="+"):`
       - `def test_only_missing_phases_are_derived(self, make_CDS, make_CDS_segment, strand, annotated, expected):`
@@ -2157,6 +2371,7 @@
       - `class TestTranscriptRename:`
       - `def test_rename_basic(self, make_transcript):`
       - `def test_rename_custom_sep_digits(self, make_transcript):`
+      - `def test_id_number_requires_separator(self, make_transcript, transcript_id, expected):`
       - `class TestTranscriptAlmostEqual:`
       - `def test_same_transcript_no_exons(self, make_transcript):`
       - `def test_same_exons(self, make_transcript, make_exon):`
@@ -2172,6 +2387,7 @@
       - `def test_clear_utrs(self, make_transcript):`
       - `class TestTranscriptExonUpdate:`
       - `def test_exon_update_with_exons(self, make_transcript, make_exon):`
+      - `def test_update_resets_stale_exon_coding_and_marks_unstranded(self, make_transcript, make_exon, make_CDS, make_CDS_segment):`
       - `class TestTranscriptRenameExons:`
       - `def test_rename_exons_basic(self, make_transcript, make_exon):`
       - `class TestTranscriptRenameUTRs:`
@@ -2224,6 +2440,7 @@
       - `def test_collapse_cds_does_not_merge_across_internal_phase_shift(self, make_transcript, make_CDS, make_CDS_segment):`
       - `def test_collapse_cds_preserves_1bp_overlap_frameshift(self, make_transcript, make_CDS, make_CDS_segment):`
       - `def test_collapse_cds_merges_1bp_overlap_compatible_phase(self, make_transcript, make_CDS, make_CDS_segment):`
+      - `def test_collapse_cds_abutting_segment_after_nested_row(self, make_transcript, make_CDS, make_CDS_segment, strand, segments, expected_phase):`
       - `class TestDetectPolycistronic:`
       - `def test_single_segment_is_none(self, make_transcript, make_CDS_segment):`
       - `def test_auto_generated_ids_without_overlap_is_none(self, make_transcript, make_CDS_segment):`
@@ -2255,7 +2472,14 @@
       - `def test_cleared_UTRs_are_derived(self, make_transcript, make_exon, make_CDS_segment):`
       - `def test_not_kept_without_CDS_rows(self, make_transcript, make_exon, make_CDS_segment):`
       - `def test_build_the_exons_of_a_transcript_without_exons(self, make_transcript, make_exon, make_CDS_segment, keep, collapse_first):`
+      - `class TestTranscriptCircularAndFullUtrExons:`
+      - `def test_circular_origin_spanning_seqs(self, make_transcript, make_exon, monkeypatch):`
+      - `class CircularScaffold:`
+      - `class DummyGenome:`
+      - `def test_full_utr_exons_with_intra_exon_frameshift(self, make_transcript, make_exon, make_CDS_segment):`
     - __init__.py
+    - **aegis_output/**
+      - **stats/**
     - **test_data/**
       - **features_output/**
       - **gff_output/**
