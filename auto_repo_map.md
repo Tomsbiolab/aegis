@@ -680,6 +680,8 @@
       - utils.py
         - `def split_callback(value: Union[str, Sequence[str], None]) -> List[str]:`
         - `def _show_full_help(ctx, param, value: bool) -> None:`
+        - `def _make_full_help_option(*, hidden: bool, help_text: str) -> typer.core.TyperOption:`
+        - `def _cmd(`
         - `class AegisGroup(typer.core.TyperGroup):`
         - `def __init__(self, *args, **kwargs):`
         - `def get_params(self, ctx):`
@@ -2476,6 +2478,8 @@
       - `class DummyGenome:`
       - `def test_full_utr_exons_with_intra_exon_frameshift(self, make_transcript, make_exon, make_CDS_segment):`
     - __init__.py
+    - **aegis_output/**
+      - **stats/**
     - **test_data/**
       - **features_output/**
       - **gff_output/**

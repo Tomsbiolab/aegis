@@ -827,8 +827,7 @@ def export_group_equivalences(annotations:list[Annotation], output_folder:str|Pa
                 if na_rows:
                     single_df = pd.concat([single_df, pd.DataFrame(na_rows)], ignore_index=True)
 
-            single_df.sort_values(by=column_sort_order, ascending=ascending, inplace=True)
-            single_df.reset_index(drop=True, inplace=True)
+            single_df = single_df.sort_values(by=column_sort_order, ascending=ascending).reset_index(drop=True)
             single_df.to_csv(f"{export_folder}{single_tag}", sep="\t", index=False, na_rep="NA")
 
     if len(annotations) > 2:
@@ -875,8 +874,7 @@ def export_group_equivalences(annotations:list[Annotation], output_folder:str|Pa
             if na_rows:
                 eq_df = pd.concat([eq_df, pd.DataFrame(na_rows)], ignore_index=True)
 
-        eq_df.sort_values(by=column_sort_order, ascending=ascending, inplace=True)
-        eq_df.reset_index(drop=True, inplace=True)
+        eq_df = eq_df.sort_values(by=column_sort_order, ascending=ascending).reset_index(drop=True)
         eq_df.to_csv(f"{export_folder}{tag}", sep="\t", index=False, na_rep="NA")
 
     now = time.time()

@@ -699,7 +699,7 @@ class AnnotationOverlaps(AnnotationComponent):
             else:
                 eq_df["sorted_id_pair"] = eq_df.apply(lambda row: tuple(sorted([row["gene_id_A"], row["gene_id_B"]])), axis=1)
                 eq_df = eq_df.drop_duplicates(subset="sorted_id_pair").drop(columns="sorted_id_pair")
-            eq_df.drop(inplace=True, columns=["gene_id_A_origin", "gene_id_B_origin"])
+            eq_df = eq_df.drop(columns=["gene_id_A_origin", "gene_id_B_origin"])
 
         else:
             eq_df["sorted_id_pair"] = eq_df.apply(lambda row: tuple(sorted([f'{row["gene_id_A"]}_{row["gene_id_A_origin"]}', f'{row["gene_id_B"]}_{row["gene_id_B_origin"]}'])), axis=1)
@@ -768,8 +768,7 @@ class AnnotationOverlaps(AnnotationComponent):
             column_sort_order = ["gene_id_A_origin", "gene_id_B_origin", "overlap_score", "gene_id_A", "gene_id_B"]
             ascending = [True, True, False, True, True]            
 
-        eq_df.sort_values(by=column_sort_order, ascending=ascending, inplace=True)
-        eq_df.reset_index(drop=True, inplace=True)
+        eq_df = eq_df.sort_values(by=column_sort_order, ascending=ascending).reset_index(drop=True)
         
         if save_csv:
 

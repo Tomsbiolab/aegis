@@ -80,6 +80,30 @@ def _show_full_help(ctx, param, value: bool) -> None:
         ctx.exit()
 
 
+def _make_full_help_option(*, hidden: bool, help_text: str) -> typer.core.TyperOption:
+    """Build the ``--full-help`` option via Typer's public API so it stays
+    compatible across Typer versions (e.g. internal ``TyperOption.__init__``
+    signature changes such as ``type_descriptor``)."""
+    dummy_app = typer.Typer()
+
+    @dummy_app.command()
+    def _cmd(
+        full_help: bool = typer.Option(
+            False,
+            "--full-help",
+            expose_value=False,
+            is_eager=True,
+            hidden=hidden,
+            show_default=False,
+            help=help_text,
+            callback=_show_full_help,
+        ),
+    ) -> None:
+        pass
+
+    return typer.main.get_command(dummy_app).params[0]
+
+
 class AegisGroup(typer.core.TyperGroup):
     """
     TyperGroup subclass that accepts ``--full-help`` as a hidden alias for ``--help``
@@ -94,14 +118,9 @@ class AegisGroup(typer.core.TyperGroup):
         params = super().get_params(ctx)
         if self.add_help_option:
             if self._full_help_option is None:
-                self._full_help_option = typer.core.TyperOption(
-                    param_decls=["--full-help"],
-                    is_flag=True,
-                    expose_value=False,
-                    is_eager=True,
+                self._full_help_option = _make_full_help_option(
                     hidden=True,
-                    help="Show the full help message and exit.",
-                    callback=_show_full_help,
+                    help_text="Show the full help message and exit.",
                 )
             params = [*params, self._full_help_option]
         return params
@@ -146,14 +165,9 @@ class AegisCommand(typer.core.TyperCommand):
     def _get_full_help_option(self) -> typer.core.TyperOption:
         if self._full_help_option is None:
             has_hidden = bool(self._hidden_panel_counts())
-            self._full_help_option = typer.core.TyperOption(
-                param_decls=["--full-help"],
-                is_flag=True,
-                expose_value=False,
-                is_eager=True,
+            self._full_help_option = _make_full_help_option(
                 hidden=not has_hidden,
-                help="Show all option panels, including advanced options, and exit.",
-                callback=_show_full_help,
+                help_text="Show all option panels, including advanced options, and exit.",
             )
         return self._full_help_option
 

@@ -1,12 +1,17 @@
 """Tests for aegis overlap CLI and export_group_equivalences."""
 
 import pandas as pd
+import pytest
 from typer.testing import CliRunner
 
 from aegis.annotation import Annotation
 from aegis.cli import app
 from aegis.genome import Genome
 from aegis.utils.genefunctions import export_group_equivalences
+
+pytestmark = pytest.mark.filterwarnings(
+    "ignore:Please verify that all annotations are associated to the same genome version/assembly:UserWarning"
+)
 
 runner = CliRunner(env={"_TYPER_FORCE_DISABLE_TERMINAL": "1"})
 

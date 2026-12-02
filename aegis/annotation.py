@@ -22,7 +22,7 @@ import warnings
 import math
 import re
 
-from multiprocessing import Pool
+import multiprocessing
 from pathlib import Path
 
 from .feature import Feature, _GenomeContext
@@ -2885,7 +2885,8 @@ class Annotation():
         if processes > 1:
             if not quiet:
                 print(f"Parallel mode chosen for {self.id}")
-            with Pool(processes=processes) as pool:
+            ctx_name = "forkserver" if "forkserver" in multiprocessing.get_all_start_methods() else "spawn"
+            with multiprocessing.get_context(ctx_name).Pool(processes=processes) as pool:
                 if not quiet:
                     print(f"Parallel sorting started pool for {self.id}")
                 for chrom, sorted_genes in pool.starmap(sort_and_update_genes, [(chrom, genes) for chrom, genes in self.chrs.items()]):

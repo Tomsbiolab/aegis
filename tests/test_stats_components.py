@@ -1,3 +1,5 @@
+import pytest
+
 from aegis.annotation import Annotation
 from aegis.genome import Genome
 
@@ -55,7 +57,8 @@ def test_contig_stats_ignores_out_of_bounds_intervals_and_update_counts_transcri
     assert contig_stats["chr1"]["coverage_pct"] == 62.0
     assert contig_stats["chr2"]["coverage_pct"] == 0.0
 
-    annot.stats.update(quiet=True)
+    with pytest.warns(UserWarning, match="exceed bounds"):
+        annot.stats.update(quiet=True)
     assert annot.stats.data["coding_genes"] == 1
     assert annot.stats.data["noncoding_genes"] == 3
 
