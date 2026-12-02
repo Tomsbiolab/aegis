@@ -1392,6 +1392,7 @@
       - `def test_duplicate_explicit_annotation_names_disambiguated(self, tmp_path):`
       - `def test_cli_three_annotations_default_vs_include_duplicates(self, tmp_path):`
       - `def test_cli_self_overlap_default_vs_include_duplicates(self, tmp_path):`
+      - `def test_cli_quiet_suppresses_overlap_output(self, tmp_path):`
     - test_cli_prune.py
       - `def test_prune_keep_gene_and_transcript(tmp_path):`
     - test_cli_rename.py

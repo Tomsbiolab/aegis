@@ -242,7 +242,7 @@ class AnnotationOverlaps(AnnotationComponent):
                                                                     CDS_target_percent,
                                                                     protein_query_percent,
                                                                     protein_target_percent,
-                                                                    g2.synteny.liftover_conserved,
+                                                                    g2.synteny.liftover_conserved if other.original_annotation is not None else None,
                                                                     g2.extra_copy))
 
                                     g2.overlaps["other"].append(OverlapHit(g1.id,
@@ -258,7 +258,7 @@ class AnnotationOverlaps(AnnotationComponent):
                                                                     CDS_query_percent,
                                                                     protein_target_percent,
                                                                     protein_query_percent,
-                                                                    g1.synteny.liftover_conserved,
+                                                                    g1.synteny.liftover_conserved if self._annot.original_annotation is not None else None,
                                                                     g1.extra_copy))
                     self._annot.add_aliases()
                     other.add_aliases()
@@ -448,7 +448,7 @@ class AnnotationOverlaps(AnnotationComponent):
                                                                 CDS_target_percent,
                                                                 protein_query_percent,
                                                                 protein_target_percent,
-                                                                g2.synteny.liftover_conserved,
+                                                                g2.synteny.liftover_conserved if self._annot.original_annotation is not None else None,
                                                                 g2.extra_copy))
 
                             g2.overlaps["self"].append(OverlapHit(g1.id, self._annot.name,
@@ -463,7 +463,7 @@ class AnnotationOverlaps(AnnotationComponent):
                                                                 CDS_query_percent,
                                                                 protein_target_percent,
                                                                 protein_query_percent,
-                                                                g1.synteny.liftover_conserved,
+                                                                g1.synteny.liftover_conserved if self._annot.original_annotation is not None else None,
                                                                 g1.extra_copy))
                         try:
                             gl.remove(g1.id)
@@ -640,7 +640,7 @@ class AnnotationOverlaps(AnnotationComponent):
 
                             if synteny:
                                 row["gene_id_A_synteny_conserved"] = g.synteny.liftover_conserved if self._annot.original_annotation is not None else pd.NA
-                                row["gene_id_B_synteny_conserved"] = hit.target_synteny_conserved
+                                row["gene_id_B_synteny_conserved"] = hit.target_synteny_conserved if hit.target_synteny_conserved is not None else pd.NA
 
                             if verbose:
                                 row["same_strand"] = hit.orientation
@@ -658,10 +658,11 @@ class AnnotationOverlaps(AnnotationComponent):
 
         if eq_df.empty:
 
-            if export_mode == "self":
-                print(f"\nNo {self._annot.id} self overlaps were detected.")
-            else:
-                print(f"\nNo {self._annot.id} overlaps to the following annotation(s) '{self._annot.overlapped_annotations}' were detected.")
+            if not quiet:
+                if export_mode == "self":
+                    print(f"\nNo {self._annot.id} self overlaps were detected.")
+                else:
+                    print(f"\nNo {self._annot.id} overlaps to the following annotation(s) '{self._annot.overlapped_annotations}' were detected.")
             cols = [
                 "gene_id_A",
                 "gene_id_B",

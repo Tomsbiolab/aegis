@@ -718,7 +718,7 @@ def export_group_equivalences(annotations:list[Annotation], output_folder:str|Pa
                 if not a1.target and not a2.target:
                     continue
 
-            a1.overlaps.detect(a2, clear=False)
+            a1.overlaps.detect(a2, clear=False, quiet=quiet)
 
             processed_pairs.add(pair)
 
@@ -763,7 +763,7 @@ def export_group_equivalences(annotations:list[Annotation], output_folder:str|Pa
             if x != 0:
                 continue
 
-        single_df = a.overlaps.export(overlap_threshold=overlap_threshold, synteny=synteny, verbose=verbose, NAs=False, save_csv=False)
+        single_df = a.overlaps.export(overlap_threshold=overlap_threshold, synteny=synteny, verbose=verbose, NAs=False, save_csv=False, quiet=quiet)
 
         if len(annotations) > 2:
             group_part = single_df[~single_df["gene_id_B_origin"].isin(seen_annotations)]

@@ -23,7 +23,7 @@ class OverlapHit():
     min_exon_percent: float | None
     min_CDS_percent: float | None
     min_protein_percent: float | None
-    target_synteny_conserved: bool
+    target_synteny_conserved: bool | None
 
     __slots__ = (
         'full_exon_overlaps', 'full_protein_overlaps', 'full_CDS_overlaps', 

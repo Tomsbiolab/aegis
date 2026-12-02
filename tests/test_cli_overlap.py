@@ -170,7 +170,7 @@ class TestOverlapCLI:
         assert len(csv_files) == 1
         df = pd.read_csv(csv_files[0], sep="\t")
         assert list(df["gene_id_A_synteny_conserved"]) == [True, True]
-        assert list(df["gene_id_B_synteny_conserved"]) == [False, False]
+        assert df["gene_id_B_synteny_conserved"].isna().all()
 
     def test_reference_annotation_accepts_basename(self, tmp_path):
         sub = tmp_path / "inputs"
@@ -312,3 +312,18 @@ class TestOverlapCLI:
         df_dup = pd.read_csv(out_dup / "single_self_overlaps_t6.csv", sep="\t")
         assert len(df_dup) == 2
         assert set(zip(df_dup["gene_id_A"], df_dup["gene_id_B"])) == {("g1", "g2"), ("g2", "g1")}
+
+    def test_cli_quiet_suppresses_overlap_output(self, tmp_path):
+        _write_simple_gff(tmp_path / "a1.gff3", [("g1", 100, 500)])
+        _write_simple_gff(tmp_path / "a2.gff3", [("h1", 2000, 2500)])
+
+        out_dir = tmp_path / "out_quiet"
+        res = runner.invoke(app, [
+            "overlap",
+            str(tmp_path / "a1.gff3"),
+            str(tmp_path / "a2.gff3"),
+            "-d", str(out_dir),
+            "-q",
+        ])
+        assert res.exit_code == 0, res.output
+        assert res.output.strip() == ""

@@ -183,7 +183,7 @@ def main(
     genelist = genelist_in
 
     if final_motif_len is None:
-        if re.search(r'[[\](){}+*?|\\]', motif_in):
+        if re.search(r'[\[\](){}+*?|\\]', motif_in):
             raise typer.BadParameter(
                 f"Cannot auto-deduce motif length from regular expression '{motif_in}'. "
                 f"Please specify the actual span/length of the motif explicitly using -ml/--motif-length (e.g. for 'TATA[AT]A', use -ml 6)."
