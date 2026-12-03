@@ -1,4 +1,5 @@
 import typer
+import gzip
 import os
 import pandas as pd
 import numpy as np
@@ -53,7 +54,417 @@ ADVANCED_PANELS = (
     FASTA_HEADER_PANEL,
 )
 
+# Match Liftoff / LiftOn (align_features.py) minimap2 indexing conventions
+LIFTOFF_MAX_SINGLE_INDEX_SIZE = 4_000_000_000
+LIFTOFF_MM2_OPTIONS = ("-a", "--end-bonus", "5", "--eqx", "-N", "50", "-p", "0.5")
+MMI_MAGIC = b"MMI\x02"
+_TEMP_PREFIX = ".aegis_tmp_"
+
 app = typer.Typer(add_completion=False, no_args_is_help=True)
+
+
+def _is_gzip_file(path: Path) -> bool:
+    with open(path, "rb") as fh:
+        return fh.read(2) == b"\x1f\x8b"
+
+
+def _cleanup_temp_files(directory: Path) -> None:
+    """Remove stale temporary files left behind by aborted or OOM-killed runs."""
+    if not directory.is_dir():
+        return
+    for entry in directory.iterdir():
+        if entry.name.startswith(_TEMP_PREFIX):
+            try:
+                if entry.is_dir() and not entry.is_symlink():
+                    shutil.rmtree(entry)
+                else:
+                    entry.unlink(missing_ok=True)
+            except OSError:
+                pass
+
+
+def _ensure_index_not_older_than_fasta(index_path: Path, fasta_path: Path) -> None:
+    """Ensure index mtime >= FASTA mtime so pyfaidx will not rebuild it inside parallel workers."""
+    fasta_mtime = fasta_path.stat().st_mtime
+    if index_path.stat().st_mtime < fasta_mtime:
+        os.utime(index_path, (fasta_mtime, fasta_mtime))
+
+
+def _source_meta_path(dest_path: Path) -> Path:
+    return dest_path.with_name(f"{dest_path.name}.source")
+
+
+def _format_source_meta(resolved_source: Path) -> str:
+    st = resolved_source.stat()
+    return f"{resolved_source}\n{st.st_size}\n{st.st_mtime_ns}\n"
+
+
+def _write_text_atomic(path: Path, content: str) -> None:
+    tmp_path = path.parent / f"{_TEMP_PREFIX}{os.getpid()}_{path.name}"
+    try:
+        tmp_path.write_text(content, encoding="utf-8")
+        os.replace(tmp_path, path)
+    finally:
+        tmp_path.unlink(missing_ok=True)
+
+
+def isolate_genome_fasta(resolved_source: Path, dest_path: Path) -> bool:
+    """
+    Place an isolated genome FASTA inside temp/genomes/ so Liftoff/LiftOn never
+    write .fai/.mmi files into the input genome directory.
+
+    - Uncompressed FASTAs are symlinked (falling back to an atomic copy if the
+      filesystem does not support symlinks).
+    - Gzipped FASTAs are atomically decompressed once so pyfaidx/Liftoff/LiftOn
+      can index them without failing on non-BGZF gzip streams.
+
+    Returns True if dest_path was newly created or replaced (meaning any existing
+    .fai/.mmi beside it must be invalidated), or False if a matching dest_path
+    was safely reused on resume.
+    """
+    resolved_source = resolved_source.resolve()
+    meta_path = _source_meta_path(dest_path)
+    expected_meta = _format_source_meta(resolved_source)
+
+    if _is_gzip_file(resolved_source):
+        if (
+            dest_path.exists()
+            and not dest_path.is_symlink()
+            and dest_path.stat().st_size > 0
+            and meta_path.is_file()
+            and meta_path.read_text(encoding="utf-8") == expected_meta
+        ):
+            return False
+
+        if dest_path.is_symlink() or dest_path.exists():
+            dest_path.unlink(missing_ok=True)
+        meta_path.unlink(missing_ok=True)
+
+        tmp_dest = dest_path.parent / f"{_TEMP_PREFIX}{os.getpid()}_{dest_path.name}"
+        try:
+            with gzip.open(resolved_source, "rb") as src_fh, open(tmp_dest, "wb") as dst_fh:
+                shutil.copyfileobj(src_fh, dst_fh)
+            os.replace(tmp_dest, dest_path)
+            _write_text_atomic(meta_path, expected_meta)
+        finally:
+            tmp_dest.unlink(missing_ok=True)
+        return True
+
+    # Uncompressed FASTA: reuse valid symlink or matching fallback copy on resume
+    if dest_path.is_symlink():
+        try:
+            if dest_path.exists() and dest_path.resolve() == resolved_source:
+                return False
+        except OSError:
+            pass
+        dest_path.unlink(missing_ok=True)
+    elif dest_path.exists():
+        if (
+            dest_path.is_file()
+            and meta_path.is_file()
+            and meta_path.read_text(encoding="utf-8") == expected_meta
+            and dest_path.stat().st_size == resolved_source.stat().st_size
+        ):
+            return False
+        dest_path.unlink(missing_ok=True)
+
+    meta_path.unlink(missing_ok=True)
+
+    try:
+        dest_path.symlink_to(resolved_source)
+        return True
+    except OSError:
+        # Fallback for filesystems that do not allow symlinks (e.g. FAT32/CIFS/Windows)
+        tmp_dest = dest_path.parent / f"{_TEMP_PREFIX}{os.getpid()}_{dest_path.name}"
+        try:
+            shutil.copy2(resolved_source, tmp_dest)
+            os.replace(tmp_dest, dest_path)
+            _write_text_atomic(meta_path, expected_meta)
+        finally:
+            tmp_dest.unlink(missing_ok=True)
+        return True
+
+
+def _validate_fai(fai_path: Path, fasta_path: Path, genome: Genome | None = None) -> bool:
+    """Validate that an existing .fai is non-empty, up-to-date, well-formed, and matches genome."""
+    try:
+        if not fai_path.is_file():
+            return False
+        fai_stat = fai_path.stat()
+        fasta_stat = fasta_path.stat()
+        if fai_stat.st_size == 0 or fai_stat.st_mtime < fasta_stat.st_mtime:
+            return False
+
+        record_count = 0
+        total_bases = 0
+        with open(fai_path, "r", encoding="utf-8") as fh:
+            for line in fh:
+                line = line.rstrip("\r\n")
+                if not line:
+                    continue
+                parts = line.split("\t")
+                if len(parts) != 5 or not parts[0]:
+                    return False
+                length = int(parts[1])
+                offset = int(parts[2])
+                linebases = int(parts[3])
+                linewidth = int(parts[4])
+                if length < 0 or offset < 0 or linebases < 0 or linewidth < 0 or linewidth < linebases:
+                    return False
+                if length > 0 and (linebases == 0 or linewidth == 0):
+                    return False
+                record_count += 1
+                total_bases += length
+
+        if record_count == 0:
+            return False
+        if genome is not None:
+            if record_count != len(genome.scaffolds) or total_bases != genome.size:
+                return False
+        return True
+    except (OSError, ValueError, UnicodeDecodeError):
+        return False
+
+
+def _validate_mmi(mmi_path: Path, fasta_path: Path) -> bool:
+    """Validate that an existing .mmi is non-empty, up-to-date, and has the minimap2 index magic."""
+    try:
+        if not mmi_path.is_file():
+            return False
+        mmi_stat = mmi_path.stat()
+        fasta_stat = fasta_path.stat()
+        if mmi_stat.st_size < len(MMI_MAGIC) or mmi_stat.st_mtime < fasta_stat.st_mtime:
+            return False
+        with open(mmi_path, "rb") as fh:
+            return fh.read(len(MMI_MAGIC)) == MMI_MAGIC
+    except OSError:
+        return False
+
+
+def _write_fai_pure_python(fasta_path: Path, out_path: Path) -> None:
+    """Write a standard 5-column FASTA .fai index without requiring pyfaidx."""
+    records: list[tuple[str, int, int, int, int]] = []
+    name: str | None = None
+    length = 0
+    offset = 0
+    linebases = 0
+    linewidth = 0
+    saw_short_line = False
+
+    with open(fasta_path, "rb") as fh:
+        while True:
+            raw = fh.readline()
+            if not raw:
+                break
+            if raw.startswith(b">"):
+                if name is not None:
+                    records.append((name, length, offset, linebases, linewidth))
+                header = raw[1:].strip()
+                if not header:
+                    raise ValueError(f"Empty FASTA header in {fasta_path}")
+                name = header.split(None, 1)[0].decode("ascii", errors="replace")
+                length = 0
+                offset = fh.tell()
+                linebases = 0
+                linewidth = 0
+                saw_short_line = False
+            else:
+                if name is None:
+                    continue
+                stripped = raw.rstrip(b"\r\n")
+                blen = len(stripped)
+                wlen = len(raw)
+                if blen == 0:
+                    if length > 0:
+                        saw_short_line = True
+                    else:
+                        offset = fh.tell()
+                    continue
+                if saw_short_line:
+                    raise ValueError(f"Inconsistent FASTA line lengths in {fasta_path} for sequence '{name}'")
+                if linebases == 0:
+                    linebases = blen
+                    linewidth = wlen
+                elif blen != linebases or wlen != linewidth:
+                    if blen <= linebases and wlen <= linewidth:
+                        saw_short_line = True
+                    else:
+                        raise ValueError(f"Inconsistent FASTA line lengths in {fasta_path} for sequence '{name}'")
+                length += blen
+
+    if name is not None:
+        records.append((name, length, offset, linebases, linewidth))
+    if not records:
+        raise ValueError(f"No FASTA records found in {fasta_path}")
+
+    with open(out_path, "w", encoding="utf-8", newline="\n") as out:
+        for rec in records:
+            out.write(f"{rec[0]}\t{rec[1]}\t{rec[2]}\t{rec[3]}\t{rec[4]}\n")
+
+
+def _build_fai_atomic(fasta_path: Path, fai_path: Path) -> None:
+    """Build a .fai index atomically using pyfaidx (via temp symlink) with pure-Python fallback."""
+    used_pyfaidx = False
+    try:
+        from pyfaidx import Faidx  # type: ignore
+    except ImportError:
+        Faidx = None
+
+    if Faidx is not None:
+        tmp_link = fasta_path.parent / f"{_TEMP_PREFIX}{os.getpid()}_{fasta_path.name}"
+        tmp_fai = Path(f"{tmp_link}.fai")
+        try:
+            tmp_link.unlink(missing_ok=True)
+            tmp_fai.unlink(missing_ok=True)
+            tmp_link.symlink_to(fasta_path.resolve())
+            faidx = Faidx(str(tmp_link))
+            try:
+                faidx.close()
+            except AttributeError:
+                pass
+            os.replace(tmp_fai, fai_path)
+            used_pyfaidx = True
+        except OSError:
+            # Filesystem does not support symlinks; fall back to pure-Python atomic writer
+            used_pyfaidx = False
+        finally:
+            tmp_link.unlink(missing_ok=True)
+            tmp_fai.unlink(missing_ok=True)
+
+    if not used_pyfaidx:
+        tmp_fai = fasta_path.parent / f"{_TEMP_PREFIX}{os.getpid()}_{fai_path.name}"
+        try:
+            _write_fai_pure_python(fasta_path, tmp_fai)
+            os.replace(tmp_fai, fai_path)
+        finally:
+            tmp_fai.unlink(missing_ok=True)
+
+    _ensure_index_not_older_than_fasta(fai_path, fasta_path)
+
+
+def _build_mmi_atomic(fasta_path: Path, mmi_path: Path, threads: int, working_dir: Path) -> None:
+    """Build a minimap2 .mmi index atomically, matching Liftoff/LiftOn flags."""
+    tmp_mmi = fasta_path.parent / f"{_TEMP_PREFIX}{os.getpid()}_{mmi_path.name}"
+    try:
+        tmp_mmi.unlink(missing_ok=True)
+        cmd = [
+            "minimap2", "-d", str(tmp_mmi), str(fasta_path),
+            *LIFTOFF_MM2_OPTIONS, "-t", str(threads),
+        ]
+        run_command(working_dir, cmd)
+        if not tmp_mmi.is_file() or tmp_mmi.stat().st_size < len(MMI_MAGIC):
+            raise RuntimeError(f"minimap2 produced an empty or truncated index for {fasta_path}")
+        with open(tmp_mmi, "rb") as fh:
+            if fh.read(len(MMI_MAGIC)) != MMI_MAGIC:
+                raise RuntimeError(f"minimap2 produced an invalid index header for {fasta_path}")
+        os.replace(tmp_mmi, mmi_path)
+    finally:
+        tmp_mmi.unlink(missing_ok=True)
+
+    _ensure_index_not_older_than_fasta(mmi_path, fasta_path)
+
+
+def prepare_isolated_genomes(
+    genomes: dict[str, Genome],
+    tasks: list[tuple],
+    results_directory: Path,
+    threads: int,
+    skip_liftoff: bool,
+    skip_lifton: bool,
+    quiet: bool = False,
+) -> dict[str, Path]:
+    """
+    Isolate genome FASTAs inside <results_directory>/genomes/ and sequentially
+    pre-build .fai and .mmi indexes atomically before launching pairwise workers.
+
+    Returns a mapping from resolved input genome path -> isolated FASTA path.
+    """
+    if skip_liftoff and skip_lifton:
+        return {}
+
+    liftoff_dir = results_directory / "liftoff"
+    lifton_dir = results_directory / "lifton"
+
+    all_cross_genomes: set[str] = set()
+    needed_fai_genomes: set[str] = set()
+    needed_mmi_genomes: set[str] = set()
+
+    for tn1, tn2, _ta1, _ta2, tg1, tg2 in tasks:
+        if tg1.file == tg2.file:
+            continue
+        all_cross_genomes.add(tg1.file)
+        all_cross_genomes.add(tg2.file)
+
+        needs_liftoff = (
+            not skip_liftoff
+            and not (liftoff_dir / f"liftoff__{tn1}__to__{tn2}_overlaps.tsv").exists()
+            and not (liftoff_dir / f"{tn1}__to__{tn2}" / f"liftoff__{tn1}__to__{tn2}.gff").exists()
+        )
+        needs_lifton = (
+            not skip_lifton
+            and not (lifton_dir / f"lifton__{tn1}__to__{tn2}_overlaps.tsv").exists()
+            and not (lifton_dir / f"{tn1}__to__{tn2}" / f"lifton__{tn1}__to__{tn2}.gff3").exists()
+        )
+        if needs_liftoff or needs_lifton:
+            needed_fai_genomes.add(tg1.file)
+            needed_fai_genomes.add(tg2.file)
+            needed_mmi_genomes.add(tg2.file)
+
+    if not all_cross_genomes:
+        return {}
+
+    genomes_dir = results_directory / "genomes"
+    genomes_dir.mkdir(parents=True, exist_ok=True)
+    _cleanup_temp_files(genomes_dir)
+
+    has_minimap2 = shutil.which("minimap2") is not None
+    if needed_mmi_genomes and not has_minimap2 and not quiet:
+        warnings.warn(
+            "minimap2 was not found on PATH; skipping sequential .mmi pre-indexing.",
+            UserWarning,
+        )
+
+    isolated_paths: dict[str, Path] = {}
+    for genome_file in sorted(all_cross_genomes):
+        genome = genomes[genome_file]
+        isolated_path = genomes_dir / f"{genome.name}.fasta"
+        replaced = isolate_genome_fasta(Path(genome_file), isolated_path)
+        isolated_paths[genome_file] = isolated_path
+
+        fai_path = Path(f"{isolated_path}.fai")
+        mmi_path = Path(f"{isolated_path}.mmi")
+
+        if replaced:
+            fai_path.unlink(missing_ok=True)
+            mmi_path.unlink(missing_ok=True)
+
+        if genome_file in needed_fai_genomes:
+            if _validate_fai(fai_path, isolated_path, genome=genome):
+                if not quiet:
+                    print(f"\n\tExisting valid FASTA index (.fai) for {genome.name}. Reusing.")
+            else:
+                if fai_path.exists():
+                    fai_path.unlink(missing_ok=True)
+                if not quiet:
+                    print(f"\n\tIndexing FASTA (.fai) for {genome.name}...")
+                _build_fai_atomic(isolated_path, fai_path)
+
+        if (
+            genome_file in needed_mmi_genomes
+            and has_minimap2
+            and genome.size <= LIFTOFF_MAX_SINGLE_INDEX_SIZE
+        ):
+            if _validate_mmi(mmi_path, isolated_path):
+                if not quiet:
+                    print(f"\n\tExisting valid minimap2 index (.mmi) for {genome.name}. Reusing.")
+            else:
+                if mmi_path.exists():
+                    mmi_path.unlink(missing_ok=True)
+                if not quiet:
+                    print(f"\n\tBuilding minimap2 index (.mmi) for {genome.name} using {threads} thread(s)...")
+                _build_mmi_atomic(isolated_path, mmi_path, threads=threads, working_dir=genomes_dir)
+
+    return isolated_paths
 
 def parse_score_column(score_str):
     if pd.isna(score_str) or score_str == "NA":
@@ -898,6 +1309,16 @@ def main(
 
     del annotations
 
+    isolated_genome_paths = prepare_isolated_genomes(
+        genomes=genomes,
+        tasks=tasks,
+        results_directory=results_directory,
+        threads=threads,
+        skip_liftoff=skip_liftoff,
+        skip_lifton=skip_lifton,
+        quiet=quiet,
+    )
+
     if parallel_pairs and len(tasks) > 1:
         from concurrent.futures import ThreadPoolExecutor
 
@@ -933,7 +1354,9 @@ def main(
                     pairwise_orthofinder=pairwise_orthofinder,
                     skip_orthofinder=skip_orthofinder,
                     strip_gene_tags=strip_gene_tags,
-                    quiet=True
+                    quiet=True,
+                    genome1_fasta=isolated_genome_paths.get(tg1.file),
+                    genome2_fasta=isolated_genome_paths.get(tg2.file),
                 )
                 futures.append(f)
 
@@ -971,7 +1394,9 @@ def main(
                 pairwise_orthofinder=pairwise_orthofinder,
                 skip_orthofinder=skip_orthofinder,
                 strip_gene_tags=strip_gene_tags,
-                quiet=quiet
+                quiet=quiet,
+                genome1_fasta=isolated_genome_paths.get(tg1.file),
+                genome2_fasta=isolated_genome_paths.get(tg2.file),
             )
 
 
