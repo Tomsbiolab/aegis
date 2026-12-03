@@ -1,5 +1,5 @@
 import typer
-import gzip
+import hashlib
 import os
 import pandas as pd
 import numpy as np
@@ -58,14 +58,10 @@ ADVANCED_PANELS = (
 LIFTOFF_MAX_SINGLE_INDEX_SIZE = 4_000_000_000
 LIFTOFF_MM2_OPTIONS = ("-a", "--end-bonus", "5", "--eqx", "-N", "50", "-p", "0.5")
 MMI_MAGIC = b"MMI\x02"
+_FASTA_LINE_WIDTH = 80
 _TEMP_PREFIX = ".aegis_tmp_"
 
 app = typer.Typer(add_completion=False, no_args_is_help=True)
-
-
-def _is_gzip_file(path: Path) -> bool:
-    with open(path, "rb") as fh:
-        return fh.read(2) == b"\x1f\x8b"
 
 
 def _cleanup_temp_files(directory: Path) -> None:
@@ -94,9 +90,11 @@ def _source_meta_path(dest_path: Path) -> Path:
     return dest_path.with_name(f"{dest_path.name}.source")
 
 
-def _format_source_meta(resolved_source: Path) -> str:
+def _format_genome_meta(genome: Genome) -> str:
+    resolved_source = Path(genome.file).resolve()
     st = resolved_source.stat()
-    return f"{resolved_source}\n{st.st_size}\n{st.st_mtime_ns}\n"
+    names_hash = hashlib.sha256("\n".join(genome.scaffolds.keys()).encode("utf-8")).hexdigest()
+    return f"{resolved_source}\n{st.st_size}\n{st.st_mtime_ns}\n{len(genome.scaffolds)}\n{genome.size}\n{names_hash}\n"
 
 
 def _write_text_atomic(path: Path, content: str) -> None:
@@ -108,81 +106,57 @@ def _write_text_atomic(path: Path, content: str) -> None:
         tmp_path.unlink(missing_ok=True)
 
 
-def isolate_genome_fasta(resolved_source: Path, dest_path: Path) -> bool:
+def export_clean_genome_fasta(genome: Genome, dest_path: Path, line_width: int = _FASTA_LINE_WIDTH) -> bool:
     """
-    Place an isolated genome FASTA inside temp/genomes/ so Liftoff/LiftOn never
-    write .fai/.mmi files into the input genome directory.
+    Atomically export a cleaned, uniformly wrapped FASTA inside temp/genomes/
+    from the in-memory Genome object.
 
-    - Uncompressed FASTAs are symlinked (falling back to an atomic copy if the
-      filesystem does not support symlinks).
-    - Gzipped FASTAs are atomically decompressed once so pyfaidx/Liftoff/LiftOn
-      can index them without failing on non-BGZF gzip streams.
+    Using bare >{scaffold.name} headers and uniform 80-bp line wrapping guarantees
+    compatibility with temp/gffs/ (including --gwh / --header-id-tag /
+    --header-id-regex), transparent handling of .fa.gz and irregularly wrapped
+    input FASTAs, and complete isolation of input genome directories.
 
-    Returns True if dest_path was newly created or replaced (meaning any existing
-    .fai/.mmi beside it must be invalidated), or False if a matching dest_path
-    was safely reused on resume.
+    Returns True if dest_path was newly written or replaced (so existing .fai/.mmi
+    must be invalidated), or False if a matching clean FASTA was reused on resume.
     """
-    resolved_source = resolved_source.resolve()
     meta_path = _source_meta_path(dest_path)
-    expected_meta = _format_source_meta(resolved_source)
+    expected_meta = _format_genome_meta(genome)
 
-    if _is_gzip_file(resolved_source):
-        if (
-            dest_path.exists()
-            and not dest_path.is_symlink()
-            and dest_path.stat().st_size > 0
-            and meta_path.is_file()
-            and meta_path.read_text(encoding="utf-8") == expected_meta
-        ):
-            return False
+    if (
+        dest_path.is_file()
+        and not dest_path.is_symlink()
+        and dest_path.stat().st_size > 0
+        and meta_path.is_file()
+        and meta_path.read_text(encoding="utf-8") == expected_meta
+    ):
+        return False
 
-        if dest_path.is_symlink() or dest_path.exists():
-            dest_path.unlink(missing_ok=True)
-        meta_path.unlink(missing_ok=True)
-
-        tmp_dest = dest_path.parent / f"{_TEMP_PREFIX}{os.getpid()}_{dest_path.name}"
-        try:
-            with gzip.open(resolved_source, "rb") as src_fh, open(tmp_dest, "wb") as dst_fh:
-                shutil.copyfileobj(src_fh, dst_fh)
-            os.replace(tmp_dest, dest_path)
-            _write_text_atomic(meta_path, expected_meta)
-        finally:
-            tmp_dest.unlink(missing_ok=True)
-        return True
-
-    # Uncompressed FASTA: reuse valid symlink or matching fallback copy on resume
-    if dest_path.is_symlink():
-        try:
-            if dest_path.exists() and dest_path.resolve() == resolved_source:
-                return False
-        except OSError:
-            pass
+    if dest_path.is_symlink() or dest_path.exists():
         dest_path.unlink(missing_ok=True)
-    elif dest_path.exists():
-        if (
-            dest_path.is_file()
-            and meta_path.is_file()
-            and meta_path.read_text(encoding="utf-8") == expected_meta
-            and dest_path.stat().st_size == resolved_source.stat().st_size
-        ):
-            return False
-        dest_path.unlink(missing_ok=True)
-
     meta_path.unlink(missing_ok=True)
 
+    tmp_dest = dest_path.parent / f"{_TEMP_PREFIX}{os.getpid()}_{dest_path.name}"
+    block_bases = line_width * 1000
     try:
-        dest_path.symlink_to(resolved_source)
-        return True
-    except OSError:
-        # Fallback for filesystems that do not allow symlinks (e.g. FAT32/CIFS/Windows)
-        tmp_dest = dest_path.parent / f"{_TEMP_PREFIX}{os.getpid()}_{dest_path.name}"
-        try:
-            shutil.copy2(resolved_source, tmp_dest)
-            os.replace(tmp_dest, dest_path)
-            _write_text_atomic(meta_path, expected_meta)
-        finally:
-            tmp_dest.unlink(missing_ok=True)
-        return True
+        with open(tmp_dest, "w", encoding="utf-8", newline="\n") as out:
+            for scaffold in genome.scaffolds.values():
+                out.write(f">{scaffold.name}\n")
+                seq = scaffold.seq
+                seq_len = len(seq)
+                for block_start in range(0, seq_len, block_bases):
+                    block_end = min(block_start + block_bases, seq_len)
+                    out.write(
+                        "\n".join(
+                            seq[pos:pos + line_width]
+                            for pos in range(block_start, block_end, line_width)
+                        )
+                    )
+                    out.write("\n")
+        os.replace(tmp_dest, dest_path)
+        _write_text_atomic(meta_path, expected_meta)
+    finally:
+        tmp_dest.unlink(missing_ok=True)
+    return True
 
 
 def _validate_fai(fai_path: Path, fasta_path: Path, genome: Genome | None = None) -> bool:
@@ -303,41 +277,14 @@ def _write_fai_pure_python(fasta_path: Path, out_path: Path) -> None:
 
 
 def _build_fai_atomic(fasta_path: Path, fai_path: Path) -> None:
-    """Build a .fai index atomically using pyfaidx (via temp symlink) with pure-Python fallback."""
-    used_pyfaidx = False
+    """Build a .fai index atomically and move it into place via os.replace."""
+    tmp_fai = fasta_path.parent / f"{_TEMP_PREFIX}{os.getpid()}_{fai_path.name}"
     try:
-        from pyfaidx import Faidx  # type: ignore
-    except ImportError:
-        Faidx = None
-
-    if Faidx is not None:
-        tmp_link = fasta_path.parent / f"{_TEMP_PREFIX}{os.getpid()}_{fasta_path.name}"
-        tmp_fai = Path(f"{tmp_link}.fai")
-        try:
-            tmp_link.unlink(missing_ok=True)
-            tmp_fai.unlink(missing_ok=True)
-            tmp_link.symlink_to(fasta_path.resolve())
-            faidx = Faidx(str(tmp_link))
-            try:
-                faidx.close()
-            except AttributeError:
-                pass
-            os.replace(tmp_fai, fai_path)
-            used_pyfaidx = True
-        except OSError:
-            # Filesystem does not support symlinks; fall back to pure-Python atomic writer
-            used_pyfaidx = False
-        finally:
-            tmp_link.unlink(missing_ok=True)
-            tmp_fai.unlink(missing_ok=True)
-
-    if not used_pyfaidx:
-        tmp_fai = fasta_path.parent / f"{_TEMP_PREFIX}{os.getpid()}_{fai_path.name}"
-        try:
-            _write_fai_pure_python(fasta_path, tmp_fai)
-            os.replace(tmp_fai, fai_path)
-        finally:
-            tmp_fai.unlink(missing_ok=True)
+        tmp_fai.unlink(missing_ok=True)
+        _write_fai_pure_python(fasta_path, tmp_fai)
+        os.replace(tmp_fai, fai_path)
+    finally:
+        tmp_fai.unlink(missing_ok=True)
 
     _ensure_index_not_older_than_fasta(fai_path, fasta_path)
 
@@ -374,10 +321,11 @@ def prepare_isolated_genomes(
     quiet: bool = False,
 ) -> dict[str, Path]:
     """
-    Isolate genome FASTAs inside <results_directory>/genomes/ and sequentially
-    pre-build .fai and .mmi indexes atomically before launching pairwise workers.
+    Export cleaned genome FASTAs inside <results_directory>/genomes/ and
+    sequentially pre-build .fai and .mmi indexes atomically before launching
+    pairwise workers.
 
-    Returns a mapping from resolved input genome path -> isolated FASTA path.
+    Returns a mapping from resolved input genome path -> cleaned FASTA path.
     """
     if skip_liftoff and skip_lifton:
         return {}
@@ -428,7 +376,7 @@ def prepare_isolated_genomes(
     for genome_file in sorted(all_cross_genomes):
         genome = genomes[genome_file]
         isolated_path = genomes_dir / f"{genome.name}.fasta"
-        replaced = isolate_genome_fasta(Path(genome_file), isolated_path)
+        replaced = export_clean_genome_fasta(genome, isolated_path)
         isolated_paths[genome_file] = isolated_path
 
         fai_path = Path(f"{isolated_path}.fai")

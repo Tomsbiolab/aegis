@@ -365,7 +365,7 @@ class TestGenomeIsolationAndPreIndexing:
         pyfaidx_fai = tmp_path / "multi.fasta.fai"
         assert pure_fai.read_text() == pyfaidx_fai.read_text()
 
-    def test_readonly_input_dir_symlink_isolation_and_cleanup(self, tmp_path, monkeypatch):
+    def test_readonly_input_dir_clean_export_isolation_and_cleanup(self, tmp_path, monkeypatch):
         import os
         import stat
         from typer.testing import CliRunner
@@ -376,7 +376,7 @@ class TestGenomeIsolationAndPreIndexing:
         in2 = tmp_path / "in2"
         in1.mkdir()
         in2.mkdir()
-        seq = ">chr1\n" + ("ATG" + "GCT" * 50 + "TAA") + ("A" * 200) + "\n"
+        seq = ">chr1 extra description\twith_tab\n" + ("ATG" + "GCT" * 50 + "TAA") + ("A" * 200) + "\n"
         fa1 = in1 / "g1.fa"
         fa2 = in2 / "g2.fa"
         fa1.write_text(seq)
@@ -402,10 +402,12 @@ class TestGenomeIsolationAndPreIndexing:
             def fake_pairwise(**kwargs):
                 g1_iso = Path(kwargs["genome1_fasta"])
                 g2_iso = Path(kwargs["genome2_fasta"])
-                assert g1_iso.is_symlink()
-                assert g2_iso.is_symlink()
-                assert g1_iso.resolve() == Path(kwargs["genome1"].file).resolve()
-                assert g2_iso.resolve() == Path(kwargs["genome2"].file).resolve()
+                assert g1_iso.is_file() and not g1_iso.is_symlink()
+                assert g2_iso.is_file() and not g2_iso.is_symlink()
+                # Cleaned headers have bare scaffold IDs and uniform 80-bp wrapping
+                lines1 = g1_iso.read_text().splitlines()
+                assert lines1[0] == ">chr1"
+                assert max(len(l) for l in lines1[1:]) <= 80
                 assert Path(f"{g1_iso}.fai").is_file()
                 assert Path(f"{g2_iso}.fai").is_file()
                 assert Path(f"{g1_iso}.mmi").is_file()
@@ -443,58 +445,57 @@ class TestGenomeIsolationAndPreIndexing:
             os.chmod(in1, stat.S_IRWXU)
             os.chmod(in2, stat.S_IRWXU)
 
-    def test_symlink_fallback_copy_and_pure_python_fai(self, tmp_path, monkeypatch):
-        from pathlib import Path
-        import aegis.cli.orthology as orthology_mod
-
-        src = tmp_path / "src.fa"
-        src.write_text(">chr1\nACGTACGTAC\nATG\n")
-        genomes_dir = tmp_path / "genomes"
-        genomes_dir.mkdir()
-        dest = genomes_dir / "G1.fasta"
-
-        def fail_symlink(self, target, target_is_directory=False):
-            raise OSError("symlinks not supported")
-
-        monkeypatch.setattr(Path, "symlink_to", fail_symlink)
-
-        assert orthology_mod.isolate_genome_fasta(src, dest) is True
-        assert dest.is_file() and not dest.is_symlink()
-        assert dest.read_text() == src.read_text()
-        # Second call reuses matching fallback copy
-        assert orthology_mod.isolate_genome_fasta(src, dest) is False
-
-        fai = Path(f"{dest}.fai")
-        orthology_mod._build_fai_atomic(dest, fai)
-        assert orthology_mod._validate_fai(fai, dest) is True
-
-    def test_gzipped_fasta_decompressed_and_reused_on_resume(self, tmp_path):
+    def test_clean_export_fixes_irregular_wrapping_gzip_and_gwh_headers(self, tmp_path):
         import gzip
-        from pathlib import Path
+        import pytest
+        from aegis.genome import Genome
         import aegis.cli.orthology as orthology_mod
 
-        seq = ">chr1\nACGTACGTACGT\n"
-        src_gz = tmp_path / "g1.fasta.gz"
-        with gzip.open(src_gz, "wt", encoding="utf-8") as fh:
-            fh.write(seq)
+        # Irregular line lengths + CRLF + gzip + GWH OriSeqID header
+        raw_fasta = (
+            ">GWH12345\tOriSeqID=chr1\tLen=170\r\n"
+            "ACGTACGT\r\n"
+            "ACGTACGTACGTACGTACGTACGTACGTACGTACGTACGT\r\n"
+            "TTTGGGCCCAAA" * 10 + "AT\r\n"
+        )
+        src_gz = tmp_path / "gwh_dirty.fasta.gz"
+        with gzip.open(src_gz, "wb") as fh:
+            fh.write(raw_fasta.encode("utf-8"))
+
+        genome = Genome("G1", str(src_gz), gwh=True, quiet=True)
+        assert "chr1" in genome.scaffolds
 
         genomes_dir = tmp_path / "genomes"
         genomes_dir.mkdir()
         dest = genomes_dir / "G1.fasta"
 
-        assert orthology_mod.isolate_genome_fasta(src_gz, dest) is True
+        assert orthology_mod.export_clean_genome_fasta(genome, dest) is True
         assert dest.is_file() and not dest.is_symlink()
-        assert dest.read_text() == seq
-        # Resume with unchanged gzip input reuses decompressed FASTA
-        assert orthology_mod.isolate_genome_fasta(src_gz, dest) is False
+        # Resume with unchanged genome reuses cleaned FASTA
+        assert orthology_mod.export_clean_genome_fasta(genome, dest) is False
 
         fai = Path(f"{dest}.fai")
         orthology_mod._build_fai_atomic(dest, fai)
-        assert orthology_mod._validate_fai(fai, dest) is True
+        assert orthology_mod._validate_fai(fai, dest, genome=genome) is True
+
+        # Re-loading without --gwh changes scaffold IDs -> must detect drift and re-export
+        genome_raw = Genome("G1", str(src_gz), gwh=False, quiet=True)
+        assert orthology_mod.export_clean_genome_fasta(genome_raw, dest) is True
+        assert dest.read_text().splitlines()[0] == ">GWH12345"
+
+        # Verify pyfaidx opens cleaned FASTA + .fai cleanly and slices accurately
+        pyfaidx = pytest.importorskip("pyfaidx")
+        orthology_mod.export_clean_genome_fasta(genome, dest)
+        orthology_mod._build_fai_atomic(dest, fai)
+        fa = pyfaidx.Fasta(str(dest))
+        try:
+            assert list(fa.keys()) == ["chr1"]
+            assert str(fa["chr1"]) == genome.scaffolds["chr1"].seq
+        finally:
+            fa.close()
 
     def test_resume_validation_rebuilds_corrupt_stale_and_drifted_indexes(self, tmp_path, monkeypatch):
         import os
-        from pathlib import Path
         from aegis.genome import Genome
         import aegis.cli.orthology as orthology_mod
 
@@ -513,11 +514,11 @@ class TestGenomeIsolationAndPreIndexing:
         genomes_dir = results_dir / "genomes"
         genomes_dir.mkdir(parents=True)
 
-        # Plant leftover temp file, 0-byte .fai, and corrupt .mmi
+        # Plant leftover temp file, 0-byte .fai, and corrupt .mmi beside a pre-existing clean FASTA
         stale_tmp = genomes_dir / f"{orthology_mod._TEMP_PREFIX}99999_G1.fasta.mmi"
         stale_tmp.write_bytes(b"partial")
         iso1 = genomes_dir / "G1.fasta"
-        iso1.symlink_to(fa1.resolve())
+        orthology_mod.export_clean_genome_fasta(g1, iso1)
         Path(f"{iso1}.fai").write_text("")
         Path(f"{iso1}.mmi").write_bytes(b"BAD!")
 
@@ -544,7 +545,7 @@ class TestGenomeIsolationAndPreIndexing:
         assert len(mmi_builds) == 1
         assert orthology_mod._validate_mmi(Path(f"{paths[g2.file]}.mmi"), paths[g2.file])
 
-        # Second call on resume reuses valid indexes without invoking minimap2 again
+        # Second call on resume reuses valid cleaned FASTAs & indexes without invoking minimap2 again
         mmi_builds.clear()
         orthology_mod.prepare_isolated_genomes(
             genomes=genomes, tasks=tasks, results_directory=results_dir,
@@ -552,9 +553,9 @@ class TestGenomeIsolationAndPreIndexing:
         )
         assert mmi_builds == []
 
-        # Backdate .mmi mtime below FASTA mtime -> must detect staleness and rebuild
+        # Backdate .mmi mtime below cleaned FASTA mtime -> must detect staleness and rebuild
         mmi2 = Path(f"{paths[g2.file]}.mmi")
-        old_time = fa2.stat().st_mtime - 60
+        old_time = paths[g2.file].stat().st_mtime - 60
         os.utime(mmi2, (old_time, old_time))
         orthology_mod.prepare_isolated_genomes(
             genomes=genomes, tasks=tasks, results_directory=results_dir,
@@ -562,18 +563,16 @@ class TestGenomeIsolationAndPreIndexing:
         )
         assert len(mmi_builds) == 1
 
-        # Re-run with same genome name G1 pointing to a different FASTA file -> replaces symlink and invalidates .fai
+        # Re-run with same genome name G1 pointing to a different FASTA file -> re-exports and rebuilds .fai
         g1_v2 = Genome("G1", str(fa1_v2), quiet=True)
         tasks_v2 = [("A1", "A2", "a1.gff3", "a2.gff3", g1_v2, g2)]
         paths_v2 = orthology_mod.prepare_isolated_genomes(
             genomes={g1_v2.file: g1_v2, g2.file: g2}, tasks=tasks_v2, results_directory=results_dir,
             threads=2, skip_liftoff=False, skip_lifton=True, quiet=True,
         )
-        assert paths_v2[g1_v2.file].resolve() == fa1_v2.resolve()
         assert orthology_mod._validate_fai(Path(f"{paths_v2[g1_v2.file]}.fai"), paths_v2[g1_v2.file], genome=g1_v2)
 
     def test_large_genome_skips_mmi_and_completed_pairs_skip_indexing(self, tmp_path, monkeypatch):
-        from pathlib import Path
         from aegis.genome import Genome
         import aegis.cli.orthology as orthology_mod
 
@@ -609,7 +608,7 @@ class TestGenomeIsolationAndPreIndexing:
             genomes={g1.file: g1, g2.file: g2}, tasks=tasks, results_directory=results_dir2,
             threads=1, skip_liftoff=False, skip_lifton=True, quiet=True,
         )
-        assert paths2[g1.file].is_symlink()
+        assert paths2[g1.file].is_file()
         assert not Path(f"{paths2[g1.file]}.fai").exists()
         assert mmi_calls == []
 
@@ -638,8 +637,8 @@ class TestGenomeIsolationAndPreIndexing:
         (work / "gffs" / "A1__for__lifton.gff3").write_text(a1.read_text())
         iso1 = work / "genomes" / "G1.fasta"
         iso2 = work / "genomes" / "G2.fasta"
-        iso1.symlink_to(fa1)
-        iso2.symlink_to(fa2)
+        iso1.write_text(seq)
+        iso2.write_text(seq)
         types_file = work / "types.txt"
         types_file.write_text("gene\nmRNA\nexon\nCDS\n")
 

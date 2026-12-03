@@ -615,13 +615,12 @@
         - `def _read_gene_list(path: str, header: bool = False) -> list[str]:`
         - `def main(`
       - orthology.py
-        - `def _is_gzip_file(path: Path) -> bool:`
         - `def _cleanup_temp_files(directory: Path) -> None:`
         - `def _ensure_index_not_older_than_fasta(index_path: Path, fasta_path: Path) -> None:`
         - `def _source_meta_path(dest_path: Path) -> Path:`
-        - `def _format_source_meta(resolved_source: Path) -> str:`
+        - `def _format_genome_meta(genome: Genome) -> str:`
         - `def _write_text_atomic(path: Path, content: str) -> None:`
-        - `def isolate_genome_fasta(resolved_source: Path, dest_path: Path) -> bool:`
+        - `def export_clean_genome_fasta(genome: Genome, dest_path: Path, line_width: int = _FASTA_LINE_WIDTH) -> bool:`
         - `def _validate_fai(fai_path: Path, fasta_path: Path, genome: Genome | None = None) -> bool:`
         - `def _validate_mmi(mmi_path: Path, fasta_path: Path) -> bool:`
         - `def _write_fai_pure_python(fasta_path: Path, out_path: Path) -> None:`
@@ -1394,12 +1393,10 @@
       - `class TestGenomeIsolationAndPreIndexing:`
       - `def _write_annot(self, path, gid, start=1, end=156):`
       - `def test_pure_python_fai_matches_pyfaidx(self, tmp_path):`
-      - `def test_readonly_input_dir_symlink_isolation_and_cleanup(self, tmp_path, monkeypatch):`
+      - `def test_readonly_input_dir_clean_export_isolation_and_cleanup(self, tmp_path, monkeypatch):`
       - `def fake_run_command(cwd, cmd):`
       - `def fake_pairwise(**kwargs):`
-      - `def test_symlink_fallback_copy_and_pure_python_fai(self, tmp_path, monkeypatch):`
-      - `def fail_symlink(self, target, target_is_directory=False):`
-      - `def test_gzipped_fasta_decompressed_and_reused_on_resume(self, tmp_path):`
+      - `def test_clean_export_fixes_irregular_wrapping_gzip_and_gwh_headers(self, tmp_path):`
       - `def test_resume_validation_rebuilds_corrupt_stale_and_drifted_indexes(self, tmp_path, monkeypatch):`
       - `def fake_run_command(cwd, cmd):`
       - `def test_large_genome_skips_mmi_and_completed_pairs_skip_indexing(self, tmp_path, monkeypatch):`
