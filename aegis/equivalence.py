@@ -18,7 +18,7 @@ from .annotation import Annotation
 from .utils.misc import run_command, read_headerless_tsv
 from .utils.evalue import parse_evalue
 
-def pairwise_orthology(annot1_name:str, annot2_name: str, annot1_file: str, annot2_file: str, genome1: Genome, genome2: Genome, working_directory: Path, num_threads: int, types: str, evalue:float=0.00001, coverage:float=30, max_hsps:int=1, copies:bool=True, synteny:bool=False, skip_liftoff:bool=False, skip_lifton:bool=False, skip_mcscan:bool=False, skip_blasts:bool=False, pairwise_orthofinder:bool=False, skip_orthofinder:bool=False, strip_gene_tags:bool|str|tuple[str, ...]|list[str]=False, quiet:bool=True):
+def pairwise_orthology(annot1_name:str, annot2_name: str, annot1_file: str, annot2_file: str, genome1: Genome, genome2: Genome, working_directory: Path, num_threads: int, types: str, evalue:float=0.00001, coverage:float=30, max_hsps:int=1, copies:bool=True, synteny:bool=False, skip_liftoff:bool=False, skip_lifton:bool=False, skip_mcscan:bool=False, skip_blasts:bool=False, pairwise_orthofinder:bool=False, skip_orthofinder:bool=False, strip_gene_tags:bool|str|tuple[str, ...]|list[str]=False, quiet:bool=True, genome1_fasta:str|Path|None=None, genome2_fasta:str|Path|None=None):
 
     print(f"\n\tRunning pairwise orthology for {annot1_name} and {annot2_name}...")
 
@@ -54,6 +54,9 @@ def pairwise_orthology(annot1_name:str, annot2_name: str, annot1_file: str, anno
     else:
         liftless_overlaps = False
 
+    ref_genome_fasta = str(genome1_fasta) if genome1_fasta is not None else str(genome1.file)
+    target_genome_fasta = str(genome2_fasta) if genome2_fasta is not None else str(genome2.file)
+
     if not skip_liftoff:
 
         liftoff_pair_dir.mkdir(parents=True, exist_ok=True)
@@ -78,7 +81,7 @@ def pairwise_orthology(annot1_name:str, annot2_name: str, annot1_file: str, anno
                 shutil.copy(shared_gff_path, local_gff_path)
 
                 liftoff_cmd = [
-                    "liftoff", str(genome2.file), str(genome1.file),
+                    "liftoff", target_genome_fasta, ref_genome_fasta,
                     "-g", str(local_gff_path), "-o", str(liftoff_gff), "-flank",  "0.1", "-f", types, "-p", str(num_threads)
                 ]
                 if copies:
@@ -165,14 +168,16 @@ def pairwise_orthology(annot1_name:str, annot2_name: str, annot1_file: str, anno
                 if copies:
                     lifton_cmd.append("-copies")
 
-                lifton_cmd.append(str(genome2.file))
-                lifton_cmd.append(str(genome1.file))
+                lifton_cmd.append(target_genome_fasta)
+                lifton_cmd.append(ref_genome_fasta)
 
                 try:
                     run_command(lifton_pair_dir, lifton_cmd)
-                except subprocess.CalledProcessError:
+                except subprocess.CalledProcessError as e:
+                    if e.returncode in (-9, 137):
+                        raise RuntimeError(f"Out Of Memory (OOM) Error: The OS killed the LiftOn process for {annot1.name} vs {annot2.name}. You need to request more RAM or reduce threads.")
                     print(f"\n\t⚠️  LiftOn failed to map annotations from {annot1.name} on {annot2.name}.")
-                    print("\tThis can happen with highly divergent genomes. Skipping LiftOn mapping...")
+                    print(f"\tExit code: {e.returncode}. This can happen with highly divergent genomes. Skipping LiftOn mapping...")
 
                 to_remove = lifton_pair_dir / "lifton_output"
 

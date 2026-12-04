@@ -191,7 +191,7 @@
       - `def __str__(self):`
     - conf.py
     - equivalence.py
-      - `def pairwise_orthology(annot1_name:str, annot2_name: str, annot1_file: str, annot2_file: str, genome1: Genome, genome2: Genome, working_directory: Path, num_threads: int, types: str, evalue:float=0.00001, coverage:float=30, max_hsps:int=1, copies:bool=True, synteny:bool=False, skip_liftoff:bool=False, skip_lifton:bool=False, skip_mcscan:bool=False, skip_blasts:bool=False, pairwise_orthofinder:bool=False, skip_orthofinder:bool=False, strip_gene_tags:bool|str|tuple[str, ...]|list[str]=False, quiet:bool=True):`
+      - `def pairwise_orthology(annot1_name:str, annot2_name: str, annot1_file: str, annot2_file: str, genome1: Genome, genome2: Genome, working_directory: Path, num_threads: int, types: str, evalue:float=0.00001, coverage:float=30, max_hsps:int=1, copies:bool=True, synteny:bool=False, skip_liftoff:bool=False, skip_lifton:bool=False, skip_mcscan:bool=False, skip_blasts:bool=False, pairwise_orthofinder:bool=False, skip_orthofinder:bool=False, strip_gene_tags:bool|str|tuple[str, ...]|list[str]=False, quiet:bool=True, genome1_fasta:str|Path|None=None, genome2_fasta:str|Path|None=None):`
       - `class Equivalence():`
       - `def __init__(self, id_, type_, target_annotation, species, score:str="", evalue:str|None=None, reliability:str="NA"):`
       - `def _rank(self):`
@@ -615,6 +615,18 @@
         - `def _read_gene_list(path: str, header: bool = False) -> list[str]:`
         - `def main(`
       - orthology.py
+        - `def _cleanup_temp_files(directory: Path) -> None:`
+        - `def _ensure_index_not_older_than_fasta(index_path: Path, fasta_path: Path) -> None:`
+        - `def _source_meta_path(dest_path: Path) -> Path:`
+        - `def _format_genome_meta(genome: Genome) -> str:`
+        - `def _write_text_atomic(path: Path, content: str) -> None:`
+        - `def export_clean_genome_fasta(genome: Genome, dest_path: Path, line_width: int = _FASTA_LINE_WIDTH) -> bool:`
+        - `def _validate_fai(fai_path: Path, fasta_path: Path, genome: Genome | None = None) -> bool:`
+        - `def _validate_mmi(mmi_path: Path, fasta_path: Path) -> bool:`
+        - `def _write_fai_pure_python(fasta_path: Path, out_path: Path) -> None:`
+        - `def _build_fai_atomic(fasta_path: Path, fai_path: Path) -> None:`
+        - `def _build_mmi_atomic(fasta_path: Path, mmi_path: Path, threads: int, working_dir: Path) -> None:`
+        - `def prepare_isolated_genomes(`
         - `def parse_score_column(score_str):`
         - `def get_tiered_cardinality(df, allowed_scores):`
         - `def flip_score_string(score_str):`
@@ -1378,6 +1390,19 @@
       - `def test_shared_and_distinct_genomes_with_same_basename(self, tmp_path, monkeypatch):`
       - `def fake_pairwise(**kwargs):`
       - `def test_conflicting_explicit_tags_for_same_genome_file_rejected(self, tmp_path):`
+      - `class TestGenomeIsolationAndPreIndexing:`
+      - `def _write_annot(self, path, gid, start=1, end=156):`
+      - `def test_pure_python_fai_matches_pyfaidx(self, tmp_path):`
+      - `def test_readonly_input_dir_clean_export_isolation_and_cleanup(self, tmp_path, monkeypatch):`
+      - `def fake_run_command(cwd, cmd):`
+      - `def fake_pairwise(**kwargs):`
+      - `def test_clean_export_fixes_irregular_wrapping_gzip_and_gwh_headers(self, tmp_path):`
+      - `def test_resume_validation_rebuilds_corrupt_stale_and_drifted_indexes(self, tmp_path, monkeypatch):`
+      - `def fake_run_command(cwd, cmd):`
+      - `def test_large_genome_skips_mmi_and_completed_pairs_skip_indexing(self, tmp_path, monkeypatch):`
+      - `def test_pairwise_orthology_uses_isolated_fastas_and_raises_on_lifton_oom(self, tmp_path, monkeypatch):`
+      - `def fake_run_command(cwd, cmd):`
+      - `def test_real_minimap2_preindex_atomic_and_valid(self, tmp_path):`
     - test_cli_overlap.py
       - `def _write_simple_gff(path, genes):`
       - `class TestExportGroupEquivalences:`
